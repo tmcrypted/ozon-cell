@@ -1,0 +1,207 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"kgt-agent/regular"
+)
+
+// CellRangeConfig задает префикс, диапазон номеров ячеек и индивидуальные триггер-коды
+type CellRangeConfig struct {
+	Name         string   `json:"name"`          // например, "KGT_20_40"
+	Prefix       string   `json:"prefix"`        // например, "КГТ-"
+	Start        int      `json:"start"`         // например, 20
+	End          int      `json:"end"`           // например, 40
+	TriggerCodes []string `json:"trigger_codes"` // список QR кодов для выбора этого диапазона
+}
+
+// Config структура файла конфигурации config.json
+type Config struct {
+	ServerPort               int               `json:"server_port"`
+	PrinterName              string            `json:"printer_name"`
+	PrinterMode              string            `json:"printer_mode"` // "winspool", "powershell", "mock"
+	CellRanges               []CellRangeConfig `json:"cell_ranges"`
+	TriggerCodes             []string          `json:"trigger_codes"`
+	ExitTriggerCodes         []string          `json:"exit_trigger_codes"`
+	InactivityTimeoutSeconds int               `json:"inactivity_timeout_seconds"`
+	ContinuousScan           bool              `json:"continuous_scan"`
+	SoundEnabled             bool              `json:"sound_enabled"`
+	VoiceEnabled             bool              `json:"voice_enabled"`
+	VoiceRate                int               `json:"voice_rate"`
+	OzonBaseURL              string            `json:"ozon_base_url"`
+	LabelConfig              LabelConfig       `json:"label_config"`
+	RegularParcels           regular.Config    `json:"regular_parcels"`
+}
+
+func loadConfig(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			// Создаем конфигурацию по умолчанию
+			defaultCfg := &Config{
+				ServerPort:  8080,
+				PrinterName: "Xprinter XP-365B",
+				PrinterMode: "winspool",
+				CellRanges: []CellRangeConfig{
+					{Prefix: "КГТ-", Start: 20, End: 40},
+				},
+				TriggerCodes: []string{
+					"TRIGGER_KGT_20_40",
+					"KGT_MODE",
+					"КГТ_РЕЖИМ",
+				},
+				ExitTriggerCodes: []string{
+					"EXIT_KGT_MODE",
+					"KGT_EXIT",
+				},
+				InactivityTimeoutSeconds: 30,
+				ContinuousScan:           false,
+				SoundEnabled:             true,
+				OzonBaseURL:              "https://turbo-pvz.ozon.ru",
+				LabelConfig: LabelConfig{
+					WidthMM:   58,
+					HeightMM:  40,
+					GapMM:     2,
+					Direction: 1,
+					Codepage:  "UTF-8",
+				},
+			}
+			outBytes, _ := json.MarshalIndent(defaultCfg, "", "  ")
+			_ = os.WriteFile(path, outBytes, 0644)
+			return defaultCfg, nil
+		}
+		return nil, err
+	}
+
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, err
+	}
+
+	// Дефолты
+	if cfg.ServerPort == 0 {
+		cfg.ServerPort = 8080
+	}
+	if cfg.PrinterName == "" {
+		cfg.PrinterName = "Xprinter XP-365B"
+	}
+	if cfg.PrinterMode == "" {
+		cfg.PrinterMode = "winspool"
+	}
+	if len(cfg.CellRanges) == 0 {
+		cfg.CellRanges = []CellRangeConfig{
+			{Prefix: "КГТ-", Start: 20, End: 40},
+		}
+	}
+	if len(cfg.TriggerCodes) == 0 {
+		cfg.TriggerCodes = []string{"TRIGGER_KGT_20_40", "KGT_MODE"}
+	}
+	if cfg.OzonBaseURL == "" {
+		cfg.OzonBaseURL = "https://turbo-pvz.ozon.ru"
+	}
+	if cfg.VoiceRate == 0 {
+		cfg.VoiceRate = 5
+	}
+
+	return &cfg, nil
+}
+
+func main() {
+	configPath := flag.String("config", "config.json", "Путь к файлу конфигурации")
+	dbPath := flag.String("db", "kgt.db", "Путь к файлу SQLite базы данных")
+	mockPrinter := flag.Bool("mock-printer", false, "Принудительный режим эмуляции принтера")
+	flag.Parse()
+
+	fmt.Println("=========================================================")
+	fmt.Println("   OZON TURBO-PVZ KGT AUTOMATION AGENT (WINDOWS)         ")
+	fmt.Println("=========================================================")
+
+	// 1. Загрузка конфигурации
+	cfg, err := loadConfig(*configPath)
+	if err != nil {
+		log.Fatalf("[Main:FATAL] Ошибка загрузки конфига: %v", err)
+	}
+	if *mockPrinter {
+		cfg.PrinterMode = "mock"
+	}
+
+	log.Printf("[Config] Принтер: %s (%s)", cfg.PrinterName, cfg.PrinterMode)
+	log.Printf("[Config] Диапазоны ячеек: %+v", cfg.CellRanges)
+	log.Printf("[Config] Триггер-коды: %v", cfg.TriggerCodes)
+
+	// 2. Инициализация SQLite
+	db, err := NewDBManager(*dbPath, cfg.CellRanges)
+	if err != nil {
+		log.Fatalf("[Main:FATAL] Ошибка инициализации SQLite: %v", err)
+	}
+	defer db.Close()
+	log.Printf("[DB] База данных SQLite подключена: %s", *dbPath)
+
+	// 3. Инициализация звукового и голосового менеджеров
+	sound := NewSoundManager(cfg.SoundEnabled)
+	voice := NewVoiceManager(cfg.VoiceEnabled, cfg.VoiceRate)
+
+	// 4. Инициализация менеджера печати
+	printer := NewPrinterManager(cfg.PrinterName, cfg.PrinterMode, cfg.LabelConfig)
+
+	// 5. Инициализация клиента Ozon API
+	ozon := NewOzonClient(cfg.OzonBaseURL, db)
+
+	// Восстановление сохраненной авторизации из БД (при наличии)
+	savedAuth, err := db.LoadAuth()
+	if err == nil && savedAuth != nil && (savedAuth.BearerToken != "" || savedAuth.Cookies != "") {
+		_ = ozon.UpdateAuth(savedAuth)
+		log.Printf("[Main] Восстановлена сохраненная сессия Ozon из базы данных (обновлено: %v)", savedAuth.UpdatedAt)
+
+		// Попытка фоновой синхронизации остатков
+		go func() {
+			log.Printf("[Main] Фоновая синхронизация остатков склада с Ozon API...")
+			if err := ozon.SyncWarehouseRemains(); err != nil {
+				log.Printf("[Main:WARN] Не удалось синхронизировать остатки при старте: %v", err)
+			} else {
+				log.Printf("[Main] Первичная синхронизация при запуске агента успешно завершена!")
+			}
+		}()
+	} else {
+		log.Printf("[Main] Ожидание подключения Chrome Extension для получения первого токена...")
+	}
+
+	// 6. Инициализация низкоуровневого перехвата клавиатуры и State Machine
+	hookMgr := NewKeyboardHookManager(cfg, db, printer, ozon, sound, voice)
+	hookMgr.StartHookThread()
+
+	// 6.5. Инициализация менеджера обычных товаров (не-КГТ)
+	regularMgr := regular.NewManager(cfg.RegularParcels, printer, voice, db, ozon)
+	log.Printf("[Main] Модуль обычных товаров (Regular): активен=%t, автопечать=%t, голос=%t",
+		regularMgr.IsEnabled(), cfg.RegularParcels.AutoPrint, cfg.RegularParcels.VoiceEnabled)
+
+	// 7. Инициализация и запуск локального веб-сервера
+	server := NewServerManager(cfg, db, ozon, printer, hookMgr, regularMgr)
+
+	// Запуск HTTP-сервера в отдельной горутине
+	go func() {
+		if err := server.Start(); err != nil {
+			log.Fatalf("[Server:FATAL] Ошибка работы HTTP-сервера: %v", err)
+		}
+	}()
+
+	fmt.Println("---------------------------------------------------------")
+	fmt.Printf(" [OK] Агент активен. Web-дашборд: http://localhost:%d\n", cfg.ServerPort)
+	fmt.Println(" [OK] Слушатель сканера активен. Ожидание триггер-кода...")
+	fmt.Println("---------------------------------------------------------")
+
+	// 8. Ожидание сигнала завершения работы
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+
+	<-sigChan
+	fmt.Println("\n[Main] Получен сигнал завершения. Остановка служб...")
+	hookMgr.Stop()
+	fmt.Println("[Main] Агент успешно остановлен.")
+}

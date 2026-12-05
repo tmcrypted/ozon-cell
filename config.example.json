@@ -1,0 +1,78 @@
+{
+  "server_port": 8080,
+  "printer_name": "Xprinter XP-365B",
+  "printer_mode": "winspool",
+  "cell_ranges": [
+    {
+      "name": "Зона 1 (Низ / Пол)",
+      "prefix": "КГТ-",
+      "start": 1,
+      "end": 19,
+      "trigger_codes": [
+        "KGT_1_19",
+        "TRIGGER_KGT_1_19",
+        "КГТ_1_19"
+      ]
+    },
+    {
+      "name": "Зона 2 (Средний ряд)",
+      "prefix": "КГТ-",
+      "start": 20,
+      "end": 50,
+      "trigger_codes": [
+        "KGT_20_50",
+        "TRIGGER_KGT_20_50",
+        "КГТ_20_50"
+      ]
+    },
+    {
+      "name": "Зона 3 (Верх слева)",
+      "prefix": "КГТ-",
+      "start": 51,
+      "end": 80,
+      "trigger_codes": [
+        "KGT_51_80",
+        "TRIGGER_KGT_51_80",
+        "КГТ_51_80"
+      ]
+    },
+    {
+      "name": "Зона 4 (Верх справа)",
+      "prefix": "КГТ-",
+      "start": 81,
+      "end": 110,
+      "trigger_codes": [
+        "KGT_81_110",
+        "TRIGGER_KGT_81_110",
+        "КГТ_81_110"
+      ]
+    }
+  ],
+  "exit_trigger_codes": [
+    "EXIT_KGT_MODE",
+    "KGT_EXIT"
+  ],
+  "inactivity_timeout_seconds": 30,
+  "continuous_scan": false,
+  "sound_enabled": true,
+  "voice_enabled": true,
+  "voice_rate": 5,
+  "ozon_base_url": "https://turbo-pvz.ozon.ru",
+  "label_config": {
+    "width_mm": 58,
+    "height_mm": 40,
+    "gap_mm": 2,
+    "direction": 1,
+    "codepage": "UTF-8"
+  },
+  "regular_parcels": {
+    "enabled": true,
+    "auto_print": true,
+    "voice_enabled": false,
+    "width_mm": 58,
+    "height_mm": 40,
+    "gap_mm": 2,
+    "direction": 1,
+    "codepage": "UTF-8"
+  }
+}

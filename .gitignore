@@ -1,0 +1,21 @@
+# Compiled binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Local SQLite databases & runtime data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Local configuration (use config.example.json as a template)
+config.json
+
+# Logs & temporary files
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

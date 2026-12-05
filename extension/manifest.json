@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Ozon Turbo-PVZ KGT Auth Bridge",
+  "version": "1.0.0",
+  "description": "Автоматический перехват токенов и cookies Turbo-PVZ для локального агента автоматизации КГТ",
+  "permissions": [
+    "webRequest",
+    "cookies",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "*://turbo-pvz.ozon.ru/*",
+    "http://localhost:8080/*",
+    "http://127.0.0.1:8080/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://turbo-pvz.ozon.ru/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["injected.js"],
+      "matches": ["*://turbo-pvz.ozon.ru/*"]
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Ozon KGT Bridge",
+    "default_icon": "icons/icon.png"
+  },
+  "icons": {
+    "128": "icons/icon.png"
+  }
+}

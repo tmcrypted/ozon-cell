@@ -1,0 +1,51 @@
+name: Release Windows Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+
+      - name: Run tests
+        run: |
+          GOOS=windows GOARCH=amd64 go vet ./...
+
+      - name: Build Windows executable
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: 0
+        run: go build -ldflags="-s -w" -o kgt-agent.exe .
+
+      - name: Package OzonCell-Windows.zip
+        run: |
+          mkdir -p release_pkg
+          cp kgt-agent.exe run.bat start-background.vbs stop-agent.bat README.md release_pkg/
+          cp -r extension release_pkg/
+          cd release_pkg && zip -r ../OzonCell-Windows.zip .
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: OzonCell-Windows.zip
+          generate_release_notes: true
+          body: |
+            ## Установка на чистую Windows (без Go)
+            1. Установите драйвер термопринтера **Xprinter** (режим TSPL / этикетки).
+            2. Скачайте и распакуйте `OzonCell-Windows.zip`.
+            3. В Chrome / Яндекс.Браузере откройте `chrome://extensions/` → включите **Режим разработчика** → **Загрузить распакованное** → выберите папку `extension/`.
+            4. Запустите `kgt-agent.exe` (или `start-background.vbs` для фоновой работы) и откройте `http://localhost:8080` для настройки диапазонов и формата этикеток (`40×30` / `58×40`).

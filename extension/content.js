@@ -11,11 +11,12 @@
     try {
       const s = document.createElement('script');
       s.id = 'kgt-injected-script';
+      s.async = false;
       s.src = chrome.runtime.getURL('injected.js');
       s.onload = function() {
         this.remove();
       };
-      target.appendChild(s);
+      target.prepend(s);
       console.log('[KGT-Loader] Скрипт injected.js успешно внедрен.');
     } catch (e) {
       console.error('[KGT-Loader] Ошибка внедрения injected.js:', e);

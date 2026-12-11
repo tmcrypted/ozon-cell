@@ -468,3 +468,23 @@ func TestServerManager_ConfigEndpointHotReload(t *testing.T) {
 		t.Fatalf("Expected cell КГТ-10 to be created after config update, err=%v", err)
 	}
 }
+
+func TestEnumWindowsPrinters(t *testing.T) {
+	printers := EnumWindowsPrinters()
+	if len(printers) == 0 {
+		t.Skip("В системе нет установленных принтеров")
+	}
+	for _, p := range printers {
+		if p.Name == "" {
+			t.Errorf("Expected non-empty printer name in EnumWindowsPrinters result")
+		}
+		if p.Status != "Normal" && p.Status != "Offline" {
+			t.Errorf("Unexpected printer status %q for %q", p.Status, p.Name)
+		}
+	}
+	// Проверяем, что автоопределение не падает и возвращает непустое имя
+	detected := detectOnlinePrinter("NonExistentPrinterXYZ")
+	if detected == "" {
+		t.Errorf("Expected detectOnlinePrinter to return non-empty fallback or detected printer name")
+	}
+}

@@ -34,7 +34,7 @@
   function createBadge() {
     let badge = document.getElementById('kgt-status-badge');
     if (!badge) {
-      const target = document.body || document.documentElement;
+      const target = document.body;
       if (!target) {
         setTimeout(createBadge, 100);
         return;

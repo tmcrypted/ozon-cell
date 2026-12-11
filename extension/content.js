@@ -22,11 +22,8 @@
     }
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', inject, { once: true });
-  } else {
-    inject();
-  }
+  // Внедряем немедленно на document_start, чтобы перехватить fetch/XHR до загрузки бандла Turbo-PVZ
+  inject();
 
   // 2. Фоновый опрос статуса агента (работает без CSP)
   async function pollAgentStatus() {
@@ -50,23 +47,26 @@
   setInterval(pollAgentStatus, 1000);
   pollAgentStatus();
 
-  // 3. Обработка запросов от injected.js на отправку сканов агенту
+  // 3. Обработка запросов от injected.js на отправку сканов/печати агенту (через background.js без блокировок PNA/CORS)
   window.addEventListener('message', async function(e) {
     if (!e.data || typeof e.data !== 'object') return;
     if (e.data.type === 'KGT_SCAN_REQUEST') {
       const barcode = e.data.barcode;
       try {
-        const res = await fetch('http://localhost:8080/api/v1/scan-simulate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ barcode: barcode })
+        const resp = await new Promise((resolve) => {
+          chrome.runtime.sendMessage({ action: 'scanSimulate', barcode: barcode }, (r) => {
+            if (chrome.runtime.lastError || !r) {
+              resolve({ ok: false, error: chrome.runtime.lastError ? chrome.runtime.lastError.message : 'no response' });
+            } else {
+              resolve(r);
+            }
+          });
         });
-        if (res.ok) {
-          const data = await res.json();
+        if (resp.ok && resp.data) {
           window.postMessage({
             type: 'KGT_STATUS_UPDATE',
-            state: data.state,
-            range: data.active_range ? data.active_range.name : null
+            state: resp.data.state,
+            range: resp.data.active_range ? resp.data.active_range.name : null
           }, '*');
           window.postMessage({
             type: 'KGT_ACTION_RESULT',
@@ -77,7 +77,7 @@
           window.postMessage({
             type: 'KGT_ACTION_RESULT',
             success: false,
-            message: `Ошибка агента: HTTP ${res.status}`
+            message: `Ошибка агента: ${resp.error || ('HTTP ' + resp.status)}`
           }, '*');
         }
       } catch (err) {
@@ -90,28 +90,32 @@
       }
     } else if (e.data.type === 'REGULAR_PRINT_REQUEST') {
       console.log('[KGT-Bridge] 📨 Запрос печати обычной полки:', e.data.shelf, 'ШК:', e.data.barcode);
+      const payload = {
+        shelf: e.data.shelf,
+        barcode: e.data.barcode,
+        article_id: e.data.article_id,
+        shelf_id: e.data.shelf_id || 0,
+        item_name: e.data.item_name || ''
+      };
       try {
-        const res = await fetch('http://localhost:8080/api/v1/regular/print', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            shelf: e.data.shelf,
-            barcode: e.data.barcode,
-            article_id: e.data.article_id,
-            shelf_id: e.data.shelf_id || 0,
-            item_name: e.data.item_name || ''
-          })
+        const resp = await new Promise((resolve) => {
+          chrome.runtime.sendMessage({ action: 'regularPrint', payload: payload }, (r) => {
+            if (chrome.runtime.lastError || !r) {
+              resolve({ ok: false, error: chrome.runtime.lastError ? chrome.runtime.lastError.message : 'no response' });
+            } else {
+              resolve(r);
+            }
+          });
         });
-        const data = await res.json();
-        console.log('[KGT-Bridge] 🖨️ Ответ агента:', res.status, data);
-        if (res.ok) {
+        console.log('[KGT-Bridge] 🖨️ Ответ агента:', resp.status, resp.data || resp.error);
+        if (resp.ok) {
           window.postMessage({
             type: 'REGULAR_PRINT_RESULT',
             success: true,
             message: `Полка ${e.data.shelf} напечатана`
           }, '*');
         } else {
-          console.warn('[KGT-Bridge] Сервер вернул ошибку при печати обычной полки:', res.status, data);
+          console.warn('[KGT-Bridge] Сервер вернул ошибку при печати обычной полки:', resp.status, resp.data || resp.error);
         }
       } catch (err) {
         console.error('[KGT-Bridge] Ошибка связи при печати обычной полки:', err);

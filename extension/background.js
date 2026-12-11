@@ -224,6 +224,34 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             });
         });
         return true;
+    } else if (request.action === 'regularPrint') {
+        fetch('http://localhost:8080/api/v1/regular/print', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(request.payload || {})
+        })
+        .then(async (res) => {
+            const data = await res.json().catch(() => ({}));
+            sendResponse({ ok: res.ok, status: res.status, data });
+        })
+        .catch((err) => {
+            sendResponse({ ok: false, status: 0, error: err.message });
+        });
+        return true;
+    } else if (request.action === 'scanSimulate') {
+        fetch('http://localhost:8080/api/v1/scan-simulate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ barcode: request.barcode || '' })
+        })
+        .then(async (res) => {
+            const data = await res.json().catch(() => ({}));
+            sendResponse({ ok: res.ok, status: res.status, data });
+        })
+        .catch((err) => {
+            sendResponse({ ok: false, status: 0, error: err.message });
+        });
+        return true;
     }
 });
 

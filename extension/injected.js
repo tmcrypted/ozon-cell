@@ -65,7 +65,7 @@
       `;
       target.appendChild(badge);
     }
-    badge.innerHTML = `<span>📦</span> <span>Автоприемка: КГТ + Обычные (v2.1)</span>`;
+    badge.innerHTML = `<span>📦</span> <span>Автоприемка: КГТ + Обычные (v2.2)</span>`;
   }
 
   if (document.readyState === 'loading') {
@@ -83,7 +83,7 @@
     if (mode === 'IDLE') {
       badge.style.border = '1px solid rgba(59, 130, 246, 0.6)';
       badge.style.background = 'rgba(15, 23, 42, 0.94)';
-      badge.innerHTML = `<span>📦</span> <span>Автоприемка: КГТ + Обычные (v2.1)</span>`;
+      badge.innerHTML = `<span>📦</span> <span>Автоприемка: КГТ + Обычные (v2.2)</span>`;
     } else if (mode === 'WAITING' || mode === 'WAITING_KGT') {
       badge.style.border = '1px solid #f59e0b';
       badge.style.background = 'rgba(180, 83, 9, 0.95)';

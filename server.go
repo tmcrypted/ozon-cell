@@ -10,10 +10,8 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/skip2/go-qrcode"
@@ -923,44 +921,9 @@ func (sm *ServerManager) handleConfig(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// SystemPrinterInfo описывает установленный в Windows принтер
-type SystemPrinterInfo struct {
-	Name   string `json:"name"`
-	Port   string `json:"port"`
-	Status string `json:"status"`
-}
-
 func (sm *ServerManager) handleListPrinters(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-
-	psCmd := `Get-Printer | Select-Object Name, PortName, @{Name='Status';Expression={$_.PrinterStatus.ToString()}} | ConvertTo-Json -Compress`
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	out, err := cmd.Output()
-
-	var printers []SystemPrinterInfo
-	if err == nil && len(bytes.TrimSpace(out)) > 0 {
-		raw := bytes.TrimSpace(out)
-		type psPrinter struct {
-			Name     string `json:"Name"`
-			PortName string `json:"PortName"`
-			Status   string `json:"Status"`
-		}
-		if raw[0] == '[' {
-			var arr []psPrinter
-			if json.Unmarshal(raw, &arr) == nil {
-				for _, p := range arr {
-					printers = append(printers, SystemPrinterInfo{Name: p.Name, Port: p.PortName, Status: p.Status})
-				}
-			}
-		} else {
-			var single psPrinter
-			if json.Unmarshal(raw, &single) == nil && single.Name != "" {
-				printers = append(printers, SystemPrinterInfo{Name: single.Name, Port: single.PortName, Status: single.Status})
-			}
-		}
-	}
-
+	printers := EnumWindowsPrinters()
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"status":   "ok",
 		"printers": printers,

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -754,7 +753,119 @@ var (
 	procEndPagePrinter   = winspool.NewProc("EndPagePrinter")
 	procEndDocPrinter    = winspool.NewProc("EndDocPrinter")
 	procClosePrinter     = winspool.NewProc("ClosePrinter")
+	procEnumPrintersW    = winspool.NewProc("EnumPrintersW")
 )
+
+const (
+	printerEnumLocal       = 0x00000002
+	printerEnumConnections = 0x00000004
+	printerAttrWorkOffline = 0x00000400
+	printerStatusOffline   = 0x00000080
+)
+
+// printerInfo2W соответствует Win32 структуре PRINTER_INFO_2W (одинаково работает на x86 и x64)
+type printerInfo2W struct {
+	ServerName         *uint16
+	PrinterName        *uint16
+	ShareName          *uint16
+	PortName           *uint16
+	DriverName         *uint16
+	Comment            *uint16
+	Location           *uint16
+	DevMode            uintptr
+	SepFile            *uint16
+	PrintProcessor     *uint16
+	Datatype           *uint16
+	Parameters         *uint16
+	SecurityDescriptor uintptr
+	Attributes         uint32
+	Priority           uint32
+	DefaultPriority    uint32
+	StartTime          uint32
+	UntilTime          uint32
+	Status             uint32
+	Jobs               uint32
+	AveragePPM         uint32
+}
+
+// SystemPrinterInfo описывает установленный в Windows принтер
+type SystemPrinterInfo struct {
+	Name        string `json:"name"`
+	Port        string `json:"port"`
+	Status      string `json:"status"`
+	WorkOffline bool   `json:"work_offline"`
+}
+
+func utf16PtrToString(p *uint16) string {
+	if p == nil {
+		return ""
+	}
+	var buf []uint16
+	for i := uintptr(0); i < 1024; i++ {
+		v := *(*uint16)(unsafe.Pointer(uintptr(unsafe.Pointer(p)) + i*2))
+		if v == 0 {
+			break
+		}
+		buf = append(buf, v)
+	}
+	return syscall.UTF16ToString(buf)
+}
+
+// EnumWindowsPrinters возвращает список установленных принтеров напрямую через Win32 EnumPrintersW (работает на Windows 7/8/10/11 x86/x64 без PowerShell)
+func EnumWindowsPrinters() []SystemPrinterInfo {
+	flags := uintptr(printerEnumLocal | printerEnumConnections)
+	var needed, returned uint32
+
+	_, _, _ = procEnumPrintersW.Call(
+		flags,
+		0,
+		2, // Level 2 = PRINTER_INFO_2W
+		0,
+		0,
+		uintptr(unsafe.Pointer(&needed)),
+		uintptr(unsafe.Pointer(&returned)),
+	)
+	if needed == 0 {
+		return nil
+	}
+
+	buf := make([]byte, needed)
+	r1, _, _ := procEnumPrintersW.Call(
+		flags,
+		0,
+		2,
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(needed),
+		uintptr(unsafe.Pointer(&needed)),
+		uintptr(unsafe.Pointer(&returned)),
+	)
+	if r1 == 0 || returned == 0 {
+		return nil
+	}
+
+	elemSize := unsafe.Sizeof(printerInfo2W{})
+	printers := make([]SystemPrinterInfo, 0, returned)
+	for i := uint32(0); i < returned; i++ {
+		info := (*printerInfo2W)(unsafe.Pointer(&buf[uintptr(i)*elemSize]))
+		name := utf16PtrToString(info.PrinterName)
+		if name == "" {
+			continue
+		}
+		port := utf16PtrToString(info.PortName)
+		offline := (info.Attributes&printerAttrWorkOffline) != 0 || (info.Status&printerStatusOffline) != 0
+		status := "Normal"
+		if offline {
+			status = "Offline"
+		}
+		printers = append(printers, SystemPrinterInfo{
+			Name:        name,
+			Port:        port,
+			Status:      status,
+			WorkOffline: offline,
+		})
+	}
+	return printers
+}
 
 type DOC_INFO_1 struct {
 	DocName    *uint16
@@ -901,34 +1012,10 @@ func transliterateToASCII(s string) string {
 	return b.String()
 }
 
-// detectOnlinePrinter проверяет доступность preferred-принтера в Windows.
+// detectOnlinePrinter проверяет доступность preferred-принтера через Win32 EnumPrintersW (совместимо с Windows 7/8/10/11).
 // Если он отсутствует или оффлайн, автоматически ищет подключенный онлайн термопринтер (Xprinter / XP- / TSC / Gprinter).
 func detectOnlinePrinter(preferred string) string {
-	psCmd := `Get-CimInstance Win32_Printer | Select-Object Name, WorkOffline | ConvertTo-Json -Compress`
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	out, err := cmd.Output()
-	if err != nil {
-		return preferred
-	}
-	raw := bytes.TrimSpace(out)
-	if len(raw) == 0 {
-		return preferred
-	}
-
-	type winPrinter struct {
-		Name        string `json:"Name"`
-		WorkOffline bool   `json:"WorkOffline"`
-	}
-	var printers []winPrinter
-	if raw[0] == '[' {
-		_ = json.Unmarshal(raw, &printers)
-	} else {
-		var single winPrinter
-		if json.Unmarshal(raw, &single) == nil && single.Name != "" {
-			printers = append(printers, single)
-		}
-	}
+	printers := EnumWindowsPrinters()
 	if len(printers) == 0 {
 		return preferred
 	}

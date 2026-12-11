@@ -1,4 +1,4 @@
-name: Release Windows Build
+name: Release Windows Builds (Win 10/11 + Win 7 x64/x86)
 
 on:
   push:
@@ -9,43 +9,122 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build-win10:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Go
+      - name: Set up Go 1.25
         uses: actions/setup-go@v5
         with:
           go-version: '1.25'
 
-      - name: Run tests
-        run: |
-          GOOS=windows GOARCH=amd64 go vet ./...
+      - name: Vet Windows build
+        run: GOOS=windows GOARCH=amd64 go vet ./...
 
-      - name: Build Windows executable
+      - name: Build Windows 10/11 (x64)
         env:
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: 0
         run: go build -ldflags="-s -w" -o kgt-agent.exe .
 
-      - name: Package OzonCell-Windows.zip
+      - name: Package OzonCell-Windows-x64.zip
         run: |
           mkdir -p release_pkg
           cp kgt-agent.exe run.bat start-background.vbs stop-agent.bat README.md release_pkg/
           cp -r extension release_pkg/
-          cd release_pkg && zip -r ../OzonCell-Windows.zip .
+          cd release_pkg && zip -r ../OzonCell-Windows-x64.zip .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OzonCell-Windows-x64
+          path: OzonCell-Windows-x64.zip
+
+  build-win7:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go 1.20.14 (native Windows 7 support)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+
+      - name: Pin Go 1.20-compatible dependencies for Windows 7
+        run: |
+          go mod edit -go=1.20 \
+            -require=modernc.org/sqlite@v1.25.0 \
+            -require=golang.org/x/image@v0.12.0 \
+            -require=golang.org/x/sys@v0.12.0 \
+            -require=golang.org/x/text@v0.13.0
+          go mod tidy
+
+      - name: Build Windows 7 (x64)
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: 0
+        run: go build -ldflags="-s -w" -o kgt-agent.exe .
+
+      - name: Package OzonCell-Win7-x64.zip
+        run: |
+          rm -rf release_pkg && mkdir -p release_pkg
+          cp kgt-agent.exe run.bat start-background.vbs stop-agent.bat README.md release_pkg/
+          cp -r extension release_pkg/
+          cd release_pkg && zip -r ../OzonCell-Win7-x64.zip .
+
+      - name: Build Windows 7 (x86 32-bit, universal)
+        env:
+          GOOS: windows
+          GOARCH: 386
+          CGO_ENABLED: 0
+        run: go build -ldflags="-s -w" -o kgt-agent.exe .
+
+      - name: Package OzonCell-Win7-x86.zip
+        run: |
+          rm -rf release_pkg && mkdir -p release_pkg
+          cp kgt-agent.exe run.bat start-background.vbs stop-agent.bat README.md release_pkg/
+          cp -r extension release_pkg/
+          cd release_pkg && zip -r ../OzonCell-Win7-x86.zip .
+
+      - name: Upload Win7 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OzonCell-Win7
+          path: |
+            OzonCell-Win7-x64.zip
+            OzonCell-Win7-x86.zip
+
+  publish-release:
+    needs: [build-win10, build-win7]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: OzonCell-Windows.zip
+          files: |
+            artifacts/OzonCell-Windows-x64.zip
+            artifacts/OzonCell-Win7-x64.zip
+            artifacts/OzonCell-Win7-x86.zip
           generate_release_notes: true
           body: |
+            ## Выбор архива
+            - **Windows 10 / 11 (64-bit):** `OzonCell-Windows-x64.zip`
+            - **Windows 7 / 8 (64-bit):** `OzonCell-Win7-x64.zip`
+            - **Windows 7 / 8 (32-bit или если не знаете разрядность):** `OzonCell-Win7-x86.zip` *(работает на любой Windows 7/8/10/11)*
+
             ## Установка на чистую Windows (без Go)
             1. Установите драйвер термопринтера **Xprinter** (режим TSPL / этикетки).
-            2. Скачайте и распакуйте `OzonCell-Windows.zip`.
-            3. В Chrome / Яндекс.Браузере откройте `chrome://extensions/` → включите **Режим разработчика** → **Загрузить распакованное** → выберите папку `extension/`.
+            2. Скачайте и распакуйте нужный ZIP-архив.
+            3. В браузере (Chrome / Яндекс.Браузер / Supermium для Win7) откройте `chrome://extensions/` → включите **Режим разработчика** → **Загрузить распакованное** → выберите папку `extension/`.
             4. Запустите `kgt-agent.exe` (или `start-background.vbs` для фоновой работы) и откройте `http://localhost:8080` для настройки диапазонов и формата этикеток (`40×30` / `58×40`).

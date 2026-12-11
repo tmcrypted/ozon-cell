@@ -23,31 +23,31 @@ jobs:
       - name: Vet Windows build
         run: GOOS=windows GOARCH=amd64 go vet ./...
 
-      - name: Build Windows 10/11 (x64)
+      - name: Build Windows 10/11 (x64 GUI)
         env:
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: 0
-        run: go build -ldflags="-s -w" -o kgt-agent.exe .
+        run: go build -ldflags="-s -w -H=windowsgui" -o kgt-agent.exe .
 
       - name: Package OzonCell-Windows-x64.zip
         run: |
           rm -rf release_pkg && mkdir -p release_pkg
-          cp kgt-agent.exe run.bat start-background.vbs stop-agent.bat README.md release_pkg/
+          cp kgt-agent.exe README.md release_pkg/
           cp -r extension release_pkg/
           cd release_pkg && zip -r ../OzonCell-Windows-x64.zip .
 
-      - name: Build Windows 10/11 (x86 32-bit)
+      - name: Build Windows 10/11 (x86 32-bit GUI)
         env:
           GOOS: windows
           GOARCH: 386
           CGO_ENABLED: 0
-        run: go build -ldflags="-s -w" -o kgt-agent.exe .
+        run: go build -ldflags="-s -w -H=windowsgui" -o kgt-agent.exe .
 
       - name: Package OzonCell-Windows-x86.zip
         run: |
           rm -rf release_pkg && mkdir -p release_pkg
-          cp kgt-agent.exe run.bat start-background.vbs stop-agent.bat README.md release_pkg/
+          cp kgt-agent.exe README.md release_pkg/
           cp -r extension release_pkg/
           cd release_pkg && zip -r ../OzonCell-Windows-x86.zip .
 
@@ -78,17 +78,17 @@ jobs:
           go get modernc.org/sqlite@v1.29.5 github.com/skip2/go-qrcode@v0.0.0-20200617195104-da1b6568686e golang.org/x/image@v0.12.0 golang.org/x/sys@v0.18.0 golang.org/x/text@v0.14.0
           go mod tidy
 
-      - name: Build Windows 7 (x64)
+      - name: Build Windows 7 (x64 GUI)
         env:
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: 0
-        run: go build -ldflags="-s -w" -o kgt-agent.exe .
+        run: go build -ldflags="-s -w -H=windowsgui" -o kgt-agent.exe .
 
       - name: Package OzonCell-Win7-x64.zip
         run: |
           rm -rf release_pkg && mkdir -p release_pkg
-          cp kgt-agent.exe run.bat start-background.vbs stop-agent.bat README.md release_pkg/
+          cp kgt-agent.exe README.md release_pkg/
           cp -r extension release_pkg/
           cd release_pkg && zip -r ../OzonCell-Win7-x64.zip .
 
@@ -122,8 +122,9 @@ jobs:
             - **Windows 10 / 11 (32-bit):** `OzonCell-Windows-x86.zip`
             - **Windows 7 / 8 (64-bit):** `OzonCell-Win7-x64.zip`
 
-            ## Установка на чистую Windows (без Go)
+            ## Установка и запуск (без Go и без фонового режима)
             1. Установите драйвер термопринтера **Xprinter** (режим TSPL / этикетки).
             2. Скачайте и распакуйте нужный ZIP-архив.
             3. В браузере (Chrome / Яндекс.Браузер / Supermium для Win7) откройте `chrome://extensions/` → включите **Режим разработчика** → **Загрузить распакованное** → выберите папку `extension/`.
-            4. Запустите `kgt-agent.exe` (или `start-background.vbs` для фоновой работы) и откройте `http://localhost:8080` для настройки диапазонов и формата этикеток (`40×30` / `58×40`).
+            4. Перед приемкой запустите **`kgt-agent.exe`** — откроется графическое окно программы со статусом принтера, Ozon и кнопкой **«Открыть панель и настройки»** (`http://localhost:8080`).
+            5. После окончания приемки просто закройте окно программы крестиком `✕`.

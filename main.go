@@ -139,11 +139,18 @@ func main() {
 	configPath := flag.String("config", "config.json", "Путь к файлу конфигурации")
 	dbPath := flag.String("db", "kgt.db", "Путь к файлу SQLite базы данных")
 	mockPrinter := flag.Bool("mock-printer", false, "Принудительный режим эмуляции принтера")
+	noGUI := flag.Bool("no-gui", false, "Запуск без графического окна (для отладки)")
 	flag.Parse()
 
-	fmt.Println("=========================================================")
-	fmt.Println("   OZON TURBO-PVZ KGT AUTOMATION AGENT (WINDOWS)         ")
-	fmt.Println("=========================================================")
+	// Защита от повторного запуска: если окно уже открыто, выводим его на передний план
+	if !*noGUI {
+		if _, ok := AcquireSingleInstance(); !ok {
+			return
+		}
+	}
+
+	logBuf := SetupGUILogging()
+	log.Printf("[Main] Запуск Ozon Cell (автоматизация приемки ПВЗ)...")
 
 	// 1. Загрузка конфигурации
 	cfg, err := loadConfig(*configPath)
@@ -214,21 +221,23 @@ func main() {
 	// Запуск HTTP-сервера в отдельной горутине
 	go func() {
 		if err := server.Start(); err != nil {
-			log.Fatalf("[Server:FATAL] Ошибка работы HTTP-сервера: %v", err)
+			log.Printf("[Server:ERROR] Ошибка работы HTTP-сервера: %v", err)
 		}
 	}()
 
-	fmt.Println("---------------------------------------------------------")
-	fmt.Printf(" [OK] Агент активен. Web-дашборд: http://localhost:%d\n", cfg.ServerPort)
-	fmt.Println(" [OK] Слушатель сканера активен. Ожидание триггер-кода...")
-	fmt.Println("---------------------------------------------------------")
+	log.Printf("[Main] ✅ Программа активна. Веб-панель: http://localhost:%d", cfg.ServerPort)
+	log.Printf("[Main] ✅ Слушатель сканера активен. Ожидание штрихкодов...")
 
-	// 8. Ожидание сигнала завершения работы
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+	// 8. Запуск графического интерфейса (закрытие окна полностью завершает программу)
+	if *noGUI {
+		sigChan := make(chan os.Signal, 1)
+		signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+		<-sigChan
+	} else {
+		RunGUI(cfg, db, ozon, printer, hookMgr, server, logBuf)
+	}
 
-	<-sigChan
-	fmt.Println("\n[Main] Получен сигнал завершения. Остановка служб...")
+	log.Printf("[Main] Завершение работы служб...")
 	hookMgr.Stop()
-	fmt.Println("[Main] Агент успешно остановлен.")
+	log.Printf("[Main] Программа остановлена.")
 }

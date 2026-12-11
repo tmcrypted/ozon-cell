@@ -21,6 +21,7 @@ const (
 
 // SoundManager воспроизводит звуковые сигналы через kernel32.dll Beep
 type SoundManager struct {
+	mu       sync.RWMutex
 	enabled  bool
 	procBeep *syscall.LazyProc
 }
@@ -33,8 +34,20 @@ func NewSoundManager(enabled bool) *SoundManager {
 	}
 }
 
+func (s *SoundManager) SetEnabled(enabled bool) {
+	s.mu.Lock()
+	s.enabled = enabled
+	s.mu.Unlock()
+}
+
+func (s *SoundManager) isEnabled() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.enabled
+}
+
 func (s *SoundManager) PlayBeep(freq, durationMs uint32) {
-	if !s.enabled || s.procBeep == nil {
+	if !s.isEnabled() || s.procBeep == nil {
 		return
 	}
 	go func() {
@@ -49,7 +62,7 @@ func (s *SoundManager) PlayActivation() {
 
 // Звук успешного назначения ячейки и печати (мажорный восходящий аккорд)
 func (s *SoundManager) PlaySuccess() {
-	if !s.enabled {
+	if !s.isEnabled() {
 		return
 	}
 	go func() {
@@ -61,7 +74,7 @@ func (s *SoundManager) PlaySuccess() {
 
 // Звук ошибки / нет свободных ячеек / сбой Ozon (низкий двойной гудок)
 func (s *SoundManager) PlayError() {
-	if !s.enabled {
+	if !s.isEnabled() {
 		return
 	}
 	go func() {
@@ -213,6 +226,39 @@ func (km *KeyboardHookManager) GetActiveRange() *CellRangeConfig {
 	}
 	copyRange := *km.activeRange
 	return &copyRange
+}
+
+// UpdateConfig обновляет диапазоны, триггеры, таймаут и режим серийного сканирования на лету
+func (km *KeyboardHookManager) UpdateConfig(cfg *Config) {
+	if cfg == nil {
+		return
+	}
+	km.mu.Lock()
+	defer km.mu.Unlock()
+
+	km.cellRanges = append([]CellRangeConfig(nil), cfg.CellRanges...)
+	km.triggerCodes = append([]string(nil), cfg.TriggerCodes...)
+	km.exitCodes = append([]string(nil), cfg.ExitTriggerCodes...)
+	km.timeoutSec = cfg.InactivityTimeoutSeconds
+	km.continuous = cfg.ContinuousScan
+
+	// Если активный диапазон был удален, сбрасываем его
+	if km.activeRange != nil {
+		found := false
+		for i := range km.cellRanges {
+			if km.cellRanges[i].Name == km.activeRange.Name {
+				r := km.cellRanges[i]
+				km.activeRange = &r
+				found = true
+				break
+			}
+		}
+		if !found {
+			km.activeRange = nil
+		}
+	}
+	log.Printf("[Hook] Конфигурация обновлена: диапазонов=%d, timeout=%dс, continuous=%t",
+		len(km.cellRanges), km.timeoutSec, km.continuous)
 }
 
 // SetState изменяет состояние агента

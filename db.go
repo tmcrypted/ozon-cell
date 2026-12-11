@@ -137,6 +137,70 @@ func (m *DBManager) seedCells(cellRanges []CellRangeConfig) error {
 	return tx.Commit()
 }
 
+// SyncCellRanges обновляет набор ячеек в БД при изменении диапазонов в настройках:
+// добавляет новые ячейки и удаляет свободные ячейки, не входящие ни в один диапазон (занятые сохраняются).
+func (m *DBManager) SyncCellRanges(cellRanges []CellRangeConfig) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	validNames := make(map[string]bool)
+	stmt, err := tx.Prepare(`INSERT OR IGNORE INTO cells (name, status, item_barcode, updated_at) VALUES (?, 'free', '', CURRENT_TIMESTAMP)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	for _, cr := range cellRanges {
+		for i := cr.Start; i <= cr.End; i++ {
+			cellName := fmt.Sprintf("%s%d", cr.Prefix, i)
+			validNames[cellName] = true
+			if _, err := stmt.Exec(cellName); err != nil {
+				return fmt.Errorf("ошибка вставки ячейки %s: %w", cellName, err)
+			}
+		}
+	}
+
+	rows, err := tx.Query(`SELECT name FROM cells WHERE status = 'free'`)
+	if err != nil {
+		return err
+	}
+	var toDelete []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err == nil {
+			if !validNames[name] {
+				toDelete = append(toDelete, name)
+			}
+		}
+	}
+	rows.Close()
+
+	if len(toDelete) > 0 {
+		delStmt, err := tx.Prepare(`DELETE FROM cells WHERE name = ? AND status = 'free'`)
+		if err != nil {
+			return err
+		}
+		defer delStmt.Close()
+		for _, name := range toDelete {
+			if _, err := delStmt.Exec(name); err != nil {
+				return fmt.Errorf("ошибка удаления свободной ячейки %s: %w", name, err)
+			}
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	log.Printf("[DB] Синхронизированы диапазоны ячеек: активно=%d, удалено свободных вне диапазонов=%d", len(validNames), len(toDelete))
+	return nil
+}
+
 // BulkUpdateShelves обновляет Ozon ID и штрихкоды для ячеек на основе ответа /api2/address-storage/Movement/shelves
 func (m *DBManager) BulkUpdateShelves(shelves []OzonShelf) error {
 	m.mu.Lock()

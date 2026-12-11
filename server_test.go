@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"kgt-agent/regular"
@@ -321,5 +323,148 @@ func TestServerManager_LargeRangesEndpoints(t *testing.T) {
 	_ = json.Unmarshal(rrPrintAll.Body.Bytes(), &printResp)
 	if printResp.PrintedCount != 3 {
 		t.Fatalf("Expected printed_count 3, got %d", printResp.PrintedCount)
+	}
+}
+
+func TestPrinter_Label40x30(t *testing.T) {
+	printer := NewPrinterManager("TestPrinter", "mock", LabelConfig{
+		WidthMM:   40,
+		HeightMM:  30,
+		GapMM:     2,
+		Direction: 1,
+		Codepage:  "UTF-8",
+	})
+
+	// 1. КГТ-этикетка 40x30 (числовой номер)
+	cellTSPL := string(printer.GenerateTSPL("КГТ-24", "52121763-0048-1"))
+	if !bytes.Contains([]byte(cellTSPL), []byte("SIZE 40 mm, 30 mm")) {
+		t.Errorf("Expected SIZE 40 mm, 30 mm, got: %s", cellTSPL)
+	}
+	if !bytes.Contains([]byte(cellTSPL), []byte("QRCODE 170,14,M,5,A,0,\"52121763-0048-1\"")) {
+		t.Errorf("Expected compact QR coordinates for 40x30, got: %s", cellTSPL)
+	}
+	if !bytes.Contains([]byte(cellTSPL), []byte("TEXT 10,66,\"5\",0,2,2,\"24\"")) {
+		t.Errorf("Expected compact cell number for 40x30, got: %s", cellTSPL)
+	}
+
+	// 1б. КГТ-этикетка 40x30 с кириллицей ("КГТ-ТЕСТ") -> транслитерация в "TEST" без наложения на QR
+	testCellTSPL := string(printer.GenerateTSPL("КГТ-ТЕСТ", "OZON-TEST-123456"))
+	if !bytes.Contains([]byte(testCellTSPL), []byte("TEXT 10,66,\"5\",0,1,2,\"TEST\"")) {
+		t.Errorf("Expected transliterated 'TEST' in compact 40x30 TSPL, got: %s", testCellTSPL)
+	}
+
+	// 2. QR-триггер 40x30 (320x240 => widthBytes=40, height=240)
+	qrTSPL := printer.GenerateQRCodeTSPL("Зона 1", "KGT_1_19")
+	if !bytes.Contains(qrTSPL, []byte("SIZE 40 mm, 30 mm")) {
+		t.Errorf("Expected QR TSPL SIZE 40 mm, 30 mm")
+	}
+	if !bytes.Contains(qrTSPL, []byte("BITMAP 0,0,40,240,1,")) && !bytes.Contains(qrTSPL, []byte("QRCODE 98,48,M,5")) {
+		t.Errorf("Expected 40x30 BITMAP (40x240) or fallback QRCODE in QR TSPL")
+	}
+
+	// 3. Крупная этикетка диапазона 40x30
+	largeTSPL := printer.GenerateLargeRangeTSPL("1-19")
+	if !bytes.Contains(largeTSPL, []byte("SIZE 40 mm, 30 mm")) {
+		t.Errorf("Expected LargeRange TSPL SIZE 40 mm, 30 mm")
+	}
+	if !bytes.Contains(largeTSPL, []byte("BITMAP 0,0,40,240,1,")) && !bytes.Contains(largeTSPL, []byte("TEXT 120,16")) {
+		t.Errorf("Expected 40x30 BITMAP (40x240) or fallback in LargeRange TSPL")
+	}
+}
+
+func TestServerManager_ConfigEndpointHotReload(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	tmpDir := t.TempDir()
+	cfgPath := filepath.Join(tmpDir, "config.json")
+
+	cfg := &Config{
+		ServerPort:  8080,
+		PrinterName: "Xprinter XP-365B",
+		PrinterMode: "mock",
+		CellRanges: []CellRangeConfig{
+			{Name: "Зона 1", Prefix: "КГТ-", Start: 1, End: 5, TriggerCodes: []string{"KGT_1_5"}},
+		},
+		ExitTriggerCodes:         []string{"EXIT_KGT_MODE"},
+		InactivityTimeoutSeconds: 30,
+		SoundEnabled:             true,
+		VoiceEnabled:             false,
+		VoiceRate:                5,
+		OzonBaseURL:              "https://turbo-pvz.ozon.ru",
+		LabelConfig:              LabelConfig{WidthMM: 58, HeightMM: 40, GapMM: 2, Direction: 1, Codepage: "UTF-8"},
+		RegularParcels:           regular.Config{Enabled: true, AutoPrint: true, WidthMM: 58, HeightMM: 40, GapMM: 2, Direction: 1, Codepage: "UTF-8"},
+	}
+
+	printer := NewPrinterManager(cfg.PrinterName, cfg.PrinterMode, cfg.LabelConfig)
+	sound := NewSoundManager(cfg.SoundEnabled)
+	voice := NewVoiceManager(cfg.VoiceEnabled, cfg.VoiceRate)
+	hook := NewKeyboardHookManager(cfg, db, printer, nil, sound, voice)
+	regMgr := regular.NewManager(cfg.RegularParcels, printer, voice, db, nil)
+	server := NewServerManager(cfg, db, nil, printer, hook, regMgr)
+	server.SetConfigRuntime(cfgPath, sound, voice)
+
+	// 1. GET /api/v1/config
+	reqGet, _ := http.NewRequest("GET", "/api/v1/config", nil)
+	rrGet := httptest.NewRecorder()
+	server.handleConfig(rrGet, reqGet)
+	if rrGet.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on GET /api/v1/config, got %d", rrGet.Code)
+	}
+
+	// 2. PUT /api/v1/config (переключаем на 40x30 и меняем диапазоны на 10..15)
+	updatePayload := `{
+		"server_port": 8080,
+		"printer_name": "Xprinter XP-365B (копия 1)",
+		"printer_mode": "mock",
+		"cell_ranges": [
+			{"name": "Новая зона", "prefix": "КГТ-", "start": 10, "end": 15, "trigger_codes": ["KGT_10_15"]}
+		],
+		"exit_trigger_codes": ["EXIT_KGT_MODE"],
+		"inactivity_timeout_seconds": 45,
+		"continuous_scan": true,
+		"sound_enabled": false,
+		"voice_enabled": false,
+		"voice_rate": 3,
+		"ozon_base_url": "https://turbo-pvz.ozon.ru",
+		"label_config": {"width_mm": 40, "height_mm": 30, "gap_mm": 2, "direction": 1, "codepage": "UTF-8"},
+		"regular_parcels": {"enabled": true, "auto_print": true, "voice_enabled": false, "width_mm": 40, "height_mm": 30, "gap_mm": 2, "direction": 1, "codepage": "UTF-8"}
+	}`
+	reqPut, _ := http.NewRequest("PUT", "/api/v1/config", bytes.NewBufferString(updatePayload))
+	reqPut.Header.Set("Content-Type", "application/json")
+	rrPut := httptest.NewRecorder()
+	server.handleConfig(rrPut, reqPut)
+	if rrPut.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on PUT /api/v1/config, got %d: %s", rrPut.Code, rrPut.Body.String())
+	}
+
+	// Проверяем hot-reload PrinterManager
+	if printer.GetPrinterName() != "Xprinter XP-365B (копия 1)" {
+		t.Errorf("Expected updated printer name, got %q", printer.GetPrinterName())
+	}
+	lc := printer.GetLabelConfig()
+	if lc.WidthMM != 40 || lc.HeightMM != 30 {
+		t.Errorf("Expected 40x30 label config, got %dx%d", lc.WidthMM, lc.HeightMM)
+	}
+
+	// Проверяем hot-reload regular.Manager
+	rc := regMgr.GetConfig()
+	if rc.WidthMM != 40 || rc.HeightMM != 30 {
+		t.Errorf("Expected 40x30 regular label config, got %dx%d", rc.WidthMM, rc.HeightMM)
+	}
+
+	// Проверяем сохранение config.json на диск
+	savedBytes, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("Expected config.json to be saved at %s: %v", cfgPath, err)
+	}
+	if !bytes.Contains(savedBytes, []byte(`"width_mm": 40`)) {
+		t.Errorf("Expected saved config.json to contain width_mm: 40")
+	}
+
+	// Проверяем синхронизацию ячеек в SQLite (10..15 должны существовать)
+	cell10, err := db.GetCellByName("КГТ-10")
+	if err != nil || cell10 == nil {
+		t.Fatalf("Expected cell КГТ-10 to be created after config update, err=%v", err)
 	}
 }

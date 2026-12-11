@@ -202,3 +202,36 @@ func TestRegularManager_ArticleIDFallback(t *testing.T) {
 		t.Errorf("Expected TSPL to contain ArticleID '251539313105000', got:\n%s", tsplOutput)
 	}
 }
+
+func TestRegularManager_Label40x30AndUpdateConfig(t *testing.T) {
+	p := &mockPrinter{mode: "winspool", name: "Xprinter XP-365B"}
+	v := &mockVoice{}
+	d := &mockDB{}
+	cfg := Config{
+		Enabled:      true,
+		AutoPrint:    true,
+		VoiceEnabled: false,
+		WidthMM:      58,
+		HeightMM:     40,
+		GapMM:        2,
+		Direction:    1,
+		Codepage:     "UTF-8",
+	}
+	mgr := NewManager(cfg, p, v, d, nil)
+
+	// Обновляем на лету до 40x30 мм
+	cfg.WidthMM = 40
+	cfg.HeightMM = 30
+	mgr.UpdateConfig(cfg)
+
+	tspl := string(mgr.GenerateTSPL("13-2", "52121763-0048-1", "Футболка"))
+	if !strings.Contains(tspl, "SIZE 40 mm, 30 mm") {
+		t.Errorf("Expected SIZE 40 mm, 30 mm, got:\n%s", tspl)
+	}
+	if !strings.Contains(tspl, `QRCODE 170,14,M,5,A,0,"52121763-0048-1"`) {
+		t.Errorf("Expected compact QR coordinates for 40x30, got:\n%s", tspl)
+	}
+	if !strings.Contains(tspl, `TEXT 12,35,"5",0,2,2,"13"`) {
+		t.Errorf("Expected compact shelf number for 40x30, got:\n%s", tspl)
+	}
+}

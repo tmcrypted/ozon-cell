@@ -13,10 +13,11 @@ import (
 
 // VoiceManager управляет синтезом речи (TTS) для голосового озвучивания ячеек и событий
 type VoiceManager struct {
-	enabled bool
-	rate    int
-	queue   chan string
-	mu      sync.Mutex
+	enabled    bool
+	rate       int
+	queue      chan string
+	mu         sync.Mutex
+	workerOnce sync.Once
 }
 
 // NewVoiceManager инициализирует менеджер голосового оповещения
@@ -33,16 +34,38 @@ func NewVoiceManager(enabled bool, rate ...int) *VoiceManager {
 	}
 
 	if enabled {
-		go vm.worker()
+		vm.workerOnce.Do(func() {
+			go vm.worker()
+		})
 		log.Printf("[Voice] Голосовое озвучивание включено (скорость речи Rate=%d, Windows TTS SAPI).", r)
 	}
 
 	return vm
 }
 
+// UpdateConfig обновляет настройки голосового оповещения на лету
+func (v *VoiceManager) UpdateConfig(enabled bool, rate int) {
+	v.mu.Lock()
+	v.enabled = enabled
+	if rate != 0 {
+		v.rate = rate
+	}
+	v.mu.Unlock()
+
+	if enabled {
+		v.workerOnce.Do(func() {
+			go v.worker()
+		})
+	}
+	log.Printf("[Voice] Конфигурация обновлена: enabled=%t, rate=%d", enabled, rate)
+}
+
 // SpeakCellName озвучивает номер ячейки (например: "КГТ-24" -> "КГТ двадцать четыре")
 func (v *VoiceManager) SpeakCellName(cellName string) {
-	if !v.enabled {
+	v.mu.Lock()
+	en := v.enabled
+	v.mu.Unlock()
+	if !en {
 		return
 	}
 
@@ -52,7 +75,10 @@ func (v *VoiceManager) SpeakCellName(cellName string) {
 
 // Speak озвучивает произвольный текст на русском языке
 func (v *VoiceManager) Speak(text string) {
-	if !v.enabled || strings.TrimSpace(text) == "" {
+	v.mu.Lock()
+	en := v.enabled
+	v.mu.Unlock()
+	if !en || strings.TrimSpace(text) == "" {
 		return
 	}
 
@@ -76,7 +102,9 @@ func (v *VoiceManager) executeTTS(text string) {
 	// Экранируем одинарные кавычки для PowerShell
 	cleanText := strings.ReplaceAll(text, "'", "''")
 
+	v.mu.Lock()
 	rateVal := v.rate
+	v.mu.Unlock()
 	if rateVal == 0 {
 		rateVal = 5
 	}

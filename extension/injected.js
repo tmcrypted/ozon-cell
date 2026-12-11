@@ -30,7 +30,7 @@
     return String(s).split('').map(c => ruEnMap[c] || c).join('');
   }
 
-  // 1. Виджет статуса КГТ и обычных товаров в правом верхнем углу
+  // 1. Виджет статуса КГТ и обычных товаров по центру верхней шапки
   function createBadge() {
     let badge = document.getElementById('kgt-status-badge');
     if (!badge) {
@@ -43,10 +43,11 @@
       badge.id = 'kgt-status-badge';
       badge.style.cssText = `
         position: fixed;
-        top: 14px;
-        right: 70px;
+        top: 10px;
+        left: 50%;
+        transform: translateX(-50%);
         z-index: 99999999;
-        padding: 9px 18px;
+        padding: 7px 16px;
         border-radius: 8px;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         font-size: 13px;
@@ -60,6 +61,7 @@
         display: flex;
         align-items: center;
         gap: 8px;
+        white-space: nowrap;
       `;
       target.appendChild(badge);
     }
@@ -166,7 +168,7 @@
       cleanShelf = cleanShelf.substring(0, dashIdx).trim();
     }
 
-    const articleId = pos.articleId || pos.id || 0;
+    const articleId = Number(pos.articleId || pos.id || 0) || 0;
     if (!articleId || articleId <= 0) {
       console.warn('[KGT-Bridge:Regular] ⚠️ Пропущена позиция без валидного articleId:', pos);
       return;
@@ -226,7 +228,7 @@
         shelf: cleanShelf,
         barcode: barcode,
         article_id: articleId,
-        shelf_id: pos.shelfId || pos.targetShelfId || 0,
+        shelf_id: Number(pos.shelfId || pos.targetShelfId || 0) || 0,
         item_name: itemName
       }, '*');
       updateBadge('REGULAR', `Полка ${cleanShelf} (печать...)`);
@@ -236,6 +238,27 @@
   // Универсальный извлекатель полок из сетевых ответов Ozon
   function extractAndProcessShelf(url, data) {
     if (!data || typeof data !== 'object') return;
+
+    // 0. Новый формат Ozon POST /p-api/inbound/ReceiveByScan: data.article.articles[]
+    const receivedArticles = (data.article && Array.isArray(data.article.articles))
+      ? data.article.articles
+      : (Array.isArray(data.articles) ? data.articles : null);
+    if (receivedArticles && receivedArticles.length > 0) {
+      for (const entry of receivedArticles) {
+        if (!entry || typeof entry !== 'object') continue;
+        const inner = entry.article || entry;
+        const posObj = inner.position || entry.position;
+        if (!posObj || !posObj.address) continue;
+        processSinglePosition({
+          address: posObj.address,
+          articleId: Number(entry.articleId || inner.articleId || entry.id || 0) || 0,
+          shelfId: Number(posObj.shelfId || posObj.targetShelfId || 0) || 0,
+          label: inner.label || entry.label || '',
+          postingNumber: inner.postingNumber || entry.postingNumber || ''
+        });
+      }
+      return;
+    }
 
     // 1. Проверяем массив articlePositions или positions
     const positions = data.articlePositions || data.positions;
@@ -268,10 +291,11 @@
     const options = args[1] || {};
     const bodyStr = typeof options.body === 'string' ? options.body : '';
 
-    // А. Запоминаем сканируемый ШК из запросов resolve-v4 или поиска
+    // А. Запоминаем сканируемый ШК из запросов resolve-v4, поиска или ReceiveByScan
     const isResolve = url.includes('/api2/inbound/articles/resolve-v4') ||
                       url.includes('/articles/resolve') ||
-                      url.includes('/articles/search');
+                      url.includes('/articles/search') ||
+                      url.includes('/ReceiveByScan');
     if (isResolve) {
       const upperBody = bodyStr.toUpperCase();
 
@@ -314,8 +338,9 @@
       } catch (e) {}
     }
 
-    // В. Отслеживаем фактическое размещение / приемку (Movement/put или clearing/articles/receive)
-    const isPlacement = url.includes('/Movement/put') ||
+    // В. Отслеживаем фактическое размещение / приемку (ReceiveByScan, Movement/put или clearing/articles/receive)
+    const isPlacement = url.includes('/ReceiveByScan') ||
+                        url.includes('/Movement/put') ||
                         url.includes('/address-storage/Movement') ||
                         url.includes('/inbound/clearing/articles/receive') ||
                         url.includes('/clearing/articles/receive');
@@ -343,7 +368,7 @@
   };
   XMLHttpRequest.prototype.send = function(body) {
     if (typeof this._url === 'string') {
-      const isResolve = this._url.includes('/resolve') || this._url.includes('resolve-v4') || this._url.includes('/articles/search');
+      const isResolve = this._url.includes('/resolve') || this._url.includes('resolve-v4') || this._url.includes('/articles/search') || this._url.includes('/ReceiveByScan');
       if (isResolve) {
         const bodyStr = typeof body === 'string' ? body.toUpperCase() : '';
         if (bodyStr.includes('KGT_') || bodyStr.includes('TRIGGER_') || bodyStr.includes('EXIT_') || bodyStr.includes('КГТ_') || bodyStr.includes('ЛПЕ_')) {
@@ -358,7 +383,8 @@
 
       this.addEventListener('load', function() {
         if (this.status >= 200 && this.status < 300 && this._url) {
-          const isPlacement = this._url.includes('/Movement/put') ||
+          const isPlacement = this._url.includes('/ReceiveByScan') ||
+                              this._url.includes('/Movement/put') ||
                               this._url.includes('/address-storage/Movement') ||
                               this._url.includes('/inbound/clearing/articles/receive') ||
                               this._url.includes('/clearing/articles/receive');

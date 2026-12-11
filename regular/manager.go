@@ -172,6 +172,19 @@ var cyrillicToLatinMap = map[rune]string{
 	'Ъ': "", 'Ы': "Y", 'Ь': "", 'Э': "E", 'Ю': "Yu", 'Я': "Ya",
 }
 
+// transliterateASCII переводит кириллицу в чистый ASCII для встроенных TSPL-шрифтов
+func transliterateASCII(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if lat, ok := cyrillicToLatinMap[r]; ok {
+			b.WriteString(lat)
+		} else if r >= 32 && r <= 126 && r != '"' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // Utf8ToCp1251 преобразует UTF-8 строку в байты Windows-1251 для прямой печати кириллицы на термопринтере
 func Utf8ToCp1251(s string) []byte {
 	res := make([]byte, 0, len(s))
@@ -197,58 +210,103 @@ func Utf8ToCp1251(s string) []byte {
 	return res
 }
 
-// GenerateTSPL формирует TSPL команды для обычной полки:
+// GenerateTSPL формирует TSPL команды для обычной полки (поддерживает 58x40 мм и 40x30 мм):
 // Слева (на 50%): огромный номер полки ("1", "72", "115"), дата без года ("DD.MM HH:MM") и текст ШК.
 // Справа (на 50%): крупный квадратный 2D QR-код с номером отправления без описания товара.
 func (m *Manager) GenerateTSPL(shelf string, barcode string, itemName string) []byte {
 	var buf bytes.Buffer
 
+	m.mu.RLock()
+	cfg := m.cfg
+	m.mu.RUnlock()
+
 	shortDate := time.Now().Format("02.01 15:04")
-	cleanShelf := NormalizeShelfName(shelf)
+	cleanShelf := transliterateASCII(NormalizeShelfName(shelf))
 	cleanBarcode := CleanBarcodeForCode128(barcode)
 
-	// Настройка страницы 58x40 мм
-	buf.WriteString(fmt.Sprintf("SIZE %d mm, %d mm\r\n", m.cfg.WidthMM, m.cfg.HeightMM))
-	buf.WriteString(fmt.Sprintf("GAP %d mm, 0 mm\r\n", m.cfg.GapMM))
-	buf.WriteString(fmt.Sprintf("DIRECTION %d\r\n", m.cfg.Direction))
+	// Настройка страницы (например, 58x40 мм или 40x30 мм)
+	buf.WriteString(fmt.Sprintf("SIZE %d mm, %d mm\r\n", cfg.WidthMM, cfg.HeightMM))
+	buf.WriteString(fmt.Sprintf("GAP %d mm, 0 mm\r\n", cfg.GapMM))
+	buf.WriteString(fmt.Sprintf("DIRECTION %d\r\n", cfg.Direction))
 	buf.WriteString("CLS\r\n")
 
 	// Установка кодовой страницы
-	if m.cfg.Codepage == "UTF-8" {
+	if cfg.Codepage == "UTF-8" {
 		buf.WriteString("CODEPAGE UTF-8\r\n")
 	} else {
 		buf.WriteString("CODEPAGE 1251\r\n")
 	}
 
-	// 1. Слева: Огромный номер полки
-	if len(cleanShelf) <= 2 {
-		buf.WriteString(fmt.Sprintf("TEXT 25,60,\"5\",0,3,3,\"%s\"\r\n", cleanShelf))
-	} else if len(cleanShelf) <= 4 {
-		buf.WriteString(fmt.Sprintf("TEXT 20,80,\"5\",0,2,2,\"%s\"\r\n", cleanShelf))
+	if cfg.WidthMM <= 45 || cfg.HeightMM <= 32 {
+		// Компактная раскладка 40x30 мм (320x240 точек при 203 DPI)
+		// Левая колонка: x=10..158, QR справа: x=170..305
+		// 1. Слева: Крупный номер полки с гарантией, что не залезет на QR
+		switch {
+		case len(cleanShelf) <= 2:
+			buf.WriteString(fmt.Sprintf("TEXT 12,35,\"5\",0,2,2,\"%s\"\r\n", cleanShelf))
+		case len(cleanShelf) <= 4:
+			buf.WriteString(fmt.Sprintf("TEXT 10,45,\"5\",0,1,2,\"%s\"\r\n", cleanShelf))
+		case len(cleanShelf) <= 6:
+			buf.WriteString(fmt.Sprintf("TEXT 10,55,\"4\",0,1,2,\"%s\"\r\n", cleanShelf))
+		default:
+			shortShelf := cleanShelf
+			if len(shortShelf) > 9 {
+				shortShelf = shortShelf[:9]
+			}
+			buf.WriteString(fmt.Sprintf("TEXT 10,65,\"3\",0,1,2,\"%s\"\r\n", shortShelf))
+		}
+
+		// 2. Снизу (ниже QR-кода): Дата и время без года ("DD.MM HH:MM")
+		buf.WriteString(fmt.Sprintf("TEXT 10,176,\"2\",0,1,1,\"%s\"\r\n", shortDate))
+
+		// 3. В самом низу на всю ширину: Читаемый текст номера отправления
+		if cleanBarcode != "" {
+			buf.WriteString(fmt.Sprintf("TEXT 10,206,\"1\",0,1,1,\"%s\"\r\n", cleanBarcode))
+		}
+
+		// 4. Справа: Квадратный QR-код (область x=170..305, y=14..150)
+		if cleanBarcode != "" {
+			qrCellWidth := 5
+			if len(cleanBarcode) > 20 {
+				qrCellWidth = 4
+			}
+			if len(cleanBarcode) > 35 {
+				qrCellWidth = 3
+			}
+			buf.WriteString(fmt.Sprintf("QRCODE 170,14,M,%d,A,0,\"%s\"\r\n", qrCellWidth, cleanBarcode))
+		}
 	} else {
-		buf.WriteString(fmt.Sprintf("TEXT 15,90,\"4\",0,2,2,\"%s\"\r\n", cleanShelf))
-	}
-
-	// 2. Слева: Дата и время без года ("DD.MM HH:MM")
-	buf.WriteString(fmt.Sprintf("TEXT 20,230,\"2\",0,1,1,\"%s\"\r\n", shortDate))
-
-	// 3. Слева: Читаемый текст номера отправления внизу
-	if len(cleanBarcode) > 16 {
-		buf.WriteString(fmt.Sprintf("TEXT 20,265,\"1\",0,1,1,\"%s\"\r\n", cleanBarcode))
-	} else if cleanBarcode != "" {
-		buf.WriteString(fmt.Sprintf("TEXT 20,265,\"2\",0,1,1,\"%s\"\r\n", cleanBarcode))
-	}
-
-	// 4. Справа (на полстикера): крупный квадратный QR-код без обрезки по ширине
-	if cleanBarcode != "" {
-		qrCellWidth := 8
-		if len(cleanBarcode) > 20 {
-			qrCellWidth = 7
+		// Стандартная раскладка 58x40 мм (464x320 точек при 203 DPI)
+		// 1. Слева: Огромный номер полки
+		if len(cleanShelf) <= 2 {
+			buf.WriteString(fmt.Sprintf("TEXT 25,60,\"5\",0,3,3,\"%s\"\r\n", cleanShelf))
+		} else if len(cleanShelf) <= 4 {
+			buf.WriteString(fmt.Sprintf("TEXT 20,80,\"5\",0,2,2,\"%s\"\r\n", cleanShelf))
+		} else {
+			buf.WriteString(fmt.Sprintf("TEXT 15,90,\"4\",0,2,2,\"%s\"\r\n", cleanShelf))
 		}
-		if len(cleanBarcode) > 35 {
-			qrCellWidth = 6
+
+		// 2. Слева: Дата и время без года ("DD.MM HH:MM")
+		buf.WriteString(fmt.Sprintf("TEXT 20,230,\"2\",0,1,1,\"%s\"\r\n", shortDate))
+
+		// 3. Слева: Читаемый текст номера отправления внизу
+		if len(cleanBarcode) > 16 {
+			buf.WriteString(fmt.Sprintf("TEXT 20,265,\"1\",0,1,1,\"%s\"\r\n", cleanBarcode))
+		} else if cleanBarcode != "" {
+			buf.WriteString(fmt.Sprintf("TEXT 20,265,\"2\",0,1,1,\"%s\"\r\n", cleanBarcode))
 		}
-		buf.WriteString(fmt.Sprintf("QRCODE 235,45,M,%d,A,0,\"%s\"\r\n", qrCellWidth, cleanBarcode))
+
+		// 4. Справа (на полстикера): крупный квадратный QR-код без обрезки по ширине
+		if cleanBarcode != "" {
+			qrCellWidth := 8
+			if len(cleanBarcode) > 20 {
+				qrCellWidth = 7
+			}
+			if len(cleanBarcode) > 35 {
+				qrCellWidth = 6
+			}
+			buf.WriteString(fmt.Sprintf("QRCODE 235,45,M,%d,A,0,\"%s\"\r\n", qrCellWidth, cleanBarcode))
+		}
 	}
 
 	// Завершение и печать 1 копии
@@ -421,4 +479,26 @@ func (m *Manager) GetConfig() Config {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.cfg
+}
+
+// UpdateConfig обновляет конфигурацию модуля обычных товаров без перезапуска
+func (m *Manager) UpdateConfig(cfg Config) {
+	if cfg.WidthMM <= 0 {
+		cfg.WidthMM = 58
+	}
+	if cfg.HeightMM <= 0 {
+		cfg.HeightMM = 40
+	}
+	if cfg.GapMM <= 0 {
+		cfg.GapMM = 2
+	}
+	if cfg.Codepage == "" {
+		cfg.Codepage = "UTF-8"
+	}
+
+	m.mu.Lock()
+	m.cfg = cfg
+	m.mu.Unlock()
+	log.Printf("[Regular] Конфигурация обновлена: enabled=%t, auto_print=%t, voice=%t, этикетка=%dx%d мм",
+		cfg.Enabled, cfg.AutoPrint, cfg.VoiceEnabled, cfg.WidthMM, cfg.HeightMM)
 }

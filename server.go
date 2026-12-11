@@ -10,8 +10,10 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/skip2/go-qrcode"
@@ -19,15 +21,19 @@ import (
 )
 
 type ServerManager struct {
-	port      int
-	db        *DBManager
-	ozon      *OzonClient
-	printer   *PrinterManager
-	hook      *KeyboardHookManager
-	regular   *regular.Manager
-	cfg       *Config
-	syncMu    sync.Mutex
-	isSyncing bool
+	port       int
+	db         *DBManager
+	ozon       *OzonClient
+	printer    *PrinterManager
+	hook       *KeyboardHookManager
+	regular    *regular.Manager
+	sound      *SoundManager
+	voice      *VoiceManager
+	cfg        *Config
+	configPath string
+	cfgMu      sync.RWMutex
+	syncMu     sync.Mutex
+	isSyncing  bool
 }
 
 func NewServerManager(
@@ -47,6 +53,15 @@ func NewServerManager(
 		regular: regularMgr,
 		cfg:     cfg,
 	}
+}
+
+// SetConfigRuntime привязывает путь к config.json и аудио-менеджеры для горячего сохранения настроек
+func (sm *ServerManager) SetConfigRuntime(configPath string, sound *SoundManager, voice *VoiceManager) {
+	sm.cfgMu.Lock()
+	defer sm.cfgMu.Unlock()
+	sm.configPath = configPath
+	sm.sound = sound
+	sm.voice = voice
 }
 
 // Start запускает HTTP-сервер
@@ -82,6 +97,8 @@ func (sm *ServerManager) Start() error {
 	mux.HandleFunc("/api/v1/qr/print", corsWrapper(sm.handleQRPrint))
 	mux.HandleFunc("/api/v1/ranges/large-list", corsWrapper(sm.handleLargeRangesList))
 	mux.HandleFunc("/api/v1/ranges/print-large", corsWrapper(sm.handleLargeRangesPrint))
+	mux.HandleFunc("/api/v1/config", corsWrapper(sm.handleConfig))
+	mux.HandleFunc("/api/v1/printers", corsWrapper(sm.handleListPrinters))
 
 	mux.HandleFunc("/", corsWrapper(sm.handleDashboard))
 
@@ -179,10 +196,21 @@ func (sm *ServerManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 		regCfg = sm.regular.GetConfig()
 	}
 
+	sm.cfgMu.RLock()
+	cfgSnapshot := *sm.cfg
+	cfgSnapshot.CellRanges = append([]CellRangeConfig(nil), sm.cfg.CellRanges...)
+	cfgSnapshot.TriggerCodes = append([]string(nil), sm.cfg.TriggerCodes...)
+	sm.cfgMu.RUnlock()
+
+	labelCfg := cfgSnapshot.LabelConfig
+	if sm.printer != nil {
+		labelCfg = sm.printer.GetLabelConfig()
+	}
+
 	resp := map[string]interface{}{
 		"state":           sm.hook.GetState(),
 		"active_range":    sm.hook.GetActiveRange(),
-		"cell_ranges":     sm.cfg.CellRanges,
+		"cell_ranges":     cfgSnapshot.CellRanges,
 		"has_auth":        hasAuth,
 		"has_token":       hasAuth,
 		"needs_reauth":    sm.ozon.NeedsAuth(),
@@ -191,9 +219,10 @@ func (sm *ServerManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"cells_free":      freeCount,
 		"cells_occupied":  occupiedCount,
 		"cells":           cells,
-		"printer_name":    sm.cfg.PrinterName,
-		"printer_mode":    sm.cfg.PrinterMode,
-		"trigger_codes":   sm.cfg.TriggerCodes,
+		"printer_name":    cfgSnapshot.PrinterName,
+		"printer_mode":    cfgSnapshot.PrinterMode,
+		"label_config":    labelCfg,
+		"trigger_codes":   cfgSnapshot.TriggerCodes,
 		"regular_parcels": sm.regular != nil && sm.regular.IsEnabled(),
 		"regular_config":  regCfg,
 		"server_time":     time.Now().Format("15:04:05"),
@@ -452,12 +481,17 @@ type QRPrintRequest struct {
 // строго выбирая первое попадание в массиве слов (trigger_codes)
 func (sm *ServerManager) GetAvailableQRCodes() []QRCodeItem {
 	var list []QRCodeItem
+	sm.cfgMu.RLock()
 	if sm.cfg == nil {
+		sm.cfgMu.RUnlock()
 		return list
 	}
+	cellRanges := append([]CellRangeConfig(nil), sm.cfg.CellRanges...)
+	exitCodes := append([]string(nil), sm.cfg.ExitTriggerCodes...)
+	sm.cfgMu.RUnlock()
 
 	// 1. Диапазоны КГТ
-	for _, cr := range sm.cfg.CellRanges {
+	for _, cr := range cellRanges {
 		trigger := cr.Name
 		// Первое попадание в массиве слов trigger_codes
 		if len(cr.TriggerCodes) > 0 && strings.TrimSpace(cr.TriggerCodes[0]) != "" {
@@ -483,8 +517,8 @@ func (sm *ServerManager) GetAvailableQRCodes() []QRCodeItem {
 
 	// 2. Выход из режима КГТ (первое попадание в exit_trigger_codes)
 	exitTrigger := "EXIT_KGT_MODE"
-	if len(sm.cfg.ExitTriggerCodes) > 0 && strings.TrimSpace(sm.cfg.ExitTriggerCodes[0]) != "" {
-		exitTrigger = strings.TrimSpace(sm.cfg.ExitTriggerCodes[0])
+	if len(exitCodes) > 0 && strings.TrimSpace(exitCodes[0]) != "" {
+		exitTrigger = strings.TrimSpace(exitCodes[0])
 	}
 	exitItem := QRCodeItem{
 		ID:          "EXIT",
@@ -577,11 +611,21 @@ type LargeRangePrintRequest struct {
 // GetLargeRangeItems формирует список диапазонов КГТ с графическим предпросмотром
 func (sm *ServerManager) GetLargeRangeItems() []LargeRangeItem {
 	var list []LargeRangeItem
+	sm.cfgMu.RLock()
 	if sm.cfg == nil {
+		sm.cfgMu.RUnlock()
 		return list
 	}
+	cellRanges := append([]CellRangeConfig(nil), sm.cfg.CellRanges...)
+	lc := sm.cfg.LabelConfig
+	sm.cfgMu.RUnlock()
 
-	for _, cr := range sm.cfg.CellRanges {
+	if sm.printer != nil {
+		lc = sm.printer.GetLabelConfig()
+	}
+	lc = normalizeLabelConfig(lc)
+
+	for _, cr := range cellRanges {
 		rangeText := fmt.Sprintf("%d-%d", cr.Start, cr.End)
 		if cr.Start == cr.End {
 			rangeText = fmt.Sprintf("%d", cr.Start)
@@ -592,7 +636,7 @@ func (sm *ServerManager) GetLargeRangeItems() []LargeRangeItem {
 			RangeText: rangeText,
 		}
 
-		img, err := RenderLargeRangeImage(rangeText)
+		img, err := RenderLargeRangeImageSized(rangeText, lc.WidthMM, lc.HeightMM)
 		if err == nil && img != nil {
 			var buf bytes.Buffer
 			if pErr := png.Encode(&buf, img); pErr == nil {
@@ -602,7 +646,9 @@ func (sm *ServerManager) GetLargeRangeItems() []LargeRangeItem {
 
 		if item.ImageData == "" {
 			// Векторный SVG fallback для предпросмотра, если TTF недоступен
-			svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 464 320" width="464" height="320"><rect width="464" height="320" fill="white"/><text x="232" y="60" font-family="Arial,sans-serif" font-weight="bold" font-size="28" text-anchor="middle" fill="black">КГТ</text><line x1="35" y1="76" x2="429" y2="76" stroke="black" stroke-width="2"/><text x="232" y="215" font-family="Arial,sans-serif" font-weight="bold" font-size="64" text-anchor="middle" fill="black">%s</text></svg>`, rangeText)
+			wDots, hDots := labelDotsSize(lc)
+			svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d"><rect width="%d" height="%d" fill="white"/><text x="%d" y="%d" font-family="Arial,sans-serif" font-weight="bold" font-size="24" text-anchor="middle" fill="black">КГТ</text><line x1="20" y1="%d" x2="%d" y2="%d" stroke="black" stroke-width="2"/><text x="%d" y="%d" font-family="Arial,sans-serif" font-weight="bold" font-size="52" text-anchor="middle" fill="black">%s</text></svg>`,
+				wDots, hDots, wDots, hDots, wDots, hDots, wDots/2, hDots/5, hDots/4, wDots-20, hDots/4, wDots/2, hDots*2/3, rangeText)
 			item.ImageData = "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))
 		}
 
@@ -668,6 +714,256 @@ func (sm *ServerManager) handleLargeRangesPrint(w http.ResponseWriter, r *http.R
 		"printed_count":  printedCount,
 		"printed_ranges": printedRanges,
 		"message":        fmt.Sprintf("Отправлено на печать %d крупных этикеток диапазонов КГТ", printedCount),
+	})
+}
+
+// handleConfig отдает (GET) и обновляет (PUT/POST) конфигурацию агента с сохранением в config.json и hot-reload
+func (sm *ServerManager) handleConfig(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+
+	if r.Method == http.MethodGet {
+		sm.cfgMu.RLock()
+		cfgCopy := *sm.cfg
+		cfgCopy.CellRanges = append([]CellRangeConfig(nil), sm.cfg.CellRanges...)
+		cfgCopy.TriggerCodes = append([]string(nil), sm.cfg.TriggerCodes...)
+		cfgCopy.ExitTriggerCodes = append([]string(nil), sm.cfg.ExitTriggerCodes...)
+		sm.cfgMu.RUnlock()
+
+		if sm.printer != nil {
+			cfgCopy.LabelConfig = sm.printer.GetLabelConfig()
+		}
+		if sm.regular != nil {
+			cfgCopy.RegularParcels = sm.regular.GetConfig()
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": "ok",
+			"config": cfgCopy,
+		})
+		return
+	}
+
+	if r.Method != http.MethodPut && r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var newCfg Config
+	if err := json.NewDecoder(r.Body).Decode(&newCfg); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": "error",
+			"error":  "Некорректный JSON конфигурации: " + err.Error(),
+		})
+		return
+	}
+
+	// Валидация и нормализация
+	if newCfg.ServerPort <= 0 || newCfg.ServerPort > 65535 {
+		newCfg.ServerPort = sm.port
+		if newCfg.ServerPort <= 0 {
+			newCfg.ServerPort = 8080
+		}
+	}
+	newCfg.PrinterName = strings.TrimSpace(newCfg.PrinterName)
+	if newCfg.PrinterName == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": "error",
+			"error":  "Имя принтера не может быть пустым",
+		})
+		return
+	}
+	if newCfg.PrinterMode != "winspool" && newCfg.PrinterMode != "powershell" && newCfg.PrinterMode != "mock" {
+		newCfg.PrinterMode = "winspool"
+	}
+	if newCfg.OzonBaseURL == "" {
+		newCfg.OzonBaseURL = "https://turbo-pvz.ozon.ru"
+	}
+	if newCfg.InactivityTimeoutSeconds < 0 {
+		newCfg.InactivityTimeoutSeconds = 0
+	}
+	if newCfg.VoiceRate < -10 {
+		newCfg.VoiceRate = -10
+	}
+	if newCfg.VoiceRate > 10 {
+		newCfg.VoiceRate = 10
+	}
+
+	if len(newCfg.CellRanges) == 0 {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": "error",
+			"error":  "Добавьте хотя бы один диапазон ячеек КГТ",
+		})
+		return
+	}
+	for i := range newCfg.CellRanges {
+		cr := &newCfg.CellRanges[i]
+		cr.Name = strings.TrimSpace(cr.Name)
+		cr.Prefix = strings.TrimSpace(cr.Prefix)
+		if cr.Prefix == "" {
+			cr.Prefix = "КГТ-"
+		}
+		if cr.Start < 1 || cr.End < cr.Start {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"status": "error",
+				"error":  fmt.Sprintf("Некорректный диапазон #%d (%s): начало=%d, конец=%d", i+1, cr.Name, cr.Start, cr.End),
+			})
+			return
+		}
+		if cr.End-cr.Start > 1000 {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"status": "error",
+				"error":  fmt.Sprintf("Слишком большой диапазон #%d (%d..%d): максимум 1000 ячеек за раз", i+1, cr.Start, cr.End),
+			})
+			return
+		}
+		if cr.Name == "" {
+			cr.Name = fmt.Sprintf("Зона %d (%d-%d)", i+1, cr.Start, cr.End)
+		}
+		var cleanTriggers []string
+		for _, tc := range cr.TriggerCodes {
+			tc = strings.TrimSpace(tc)
+			if tc != "" {
+				cleanTriggers = append(cleanTriggers, tc)
+			}
+		}
+		if len(cleanTriggers) == 0 {
+			cleanTriggers = []string{
+				fmt.Sprintf("KGT_%d_%d", cr.Start, cr.End),
+				fmt.Sprintf("TRIGGER_KGT_%d_%d", cr.Start, cr.End),
+				fmt.Sprintf("КГТ_%d_%d", cr.Start, cr.End),
+			}
+		}
+		cr.TriggerCodes = cleanTriggers
+	}
+
+	var cleanExit []string
+	for _, ec := range newCfg.ExitTriggerCodes {
+		ec = strings.TrimSpace(ec)
+		if ec != "" {
+			cleanExit = append(cleanExit, ec)
+		}
+	}
+	if len(cleanExit) == 0 {
+		cleanExit = []string{"EXIT_KGT_MODE", "KGT_EXIT"}
+	}
+	newCfg.ExitTriggerCodes = cleanExit
+
+	newCfg.LabelConfig = normalizeLabelConfig(newCfg.LabelConfig)
+	if newCfg.RegularParcels.WidthMM <= 0 {
+		newCfg.RegularParcels.WidthMM = newCfg.LabelConfig.WidthMM
+	}
+	if newCfg.RegularParcels.HeightMM <= 0 {
+		newCfg.RegularParcels.HeightMM = newCfg.LabelConfig.HeightMM
+	}
+	if newCfg.RegularParcels.GapMM <= 0 {
+		newCfg.RegularParcels.GapMM = newCfg.LabelConfig.GapMM
+	}
+	if newCfg.RegularParcels.Codepage == "" {
+		newCfg.RegularParcels.Codepage = "UTF-8"
+	}
+
+	// Сохранение в файл config.json
+	sm.cfgMu.Lock()
+	cfgPath := sm.configPath
+	portChanged := sm.cfg != nil && sm.cfg.ServerPort != newCfg.ServerPort
+	if cfgPath != "" {
+		if err := saveConfig(cfgPath, &newCfg); err != nil {
+			sm.cfgMu.Unlock()
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"status": "error",
+				"error":  "Не удалось сохранить config.json: " + err.Error(),
+			})
+			return
+		}
+	}
+	*sm.cfg = newCfg
+	sound := sm.sound
+	voice := sm.voice
+	sm.cfgMu.Unlock()
+
+	// Горячее применение во всех сервисах
+	if sm.printer != nil {
+		sm.printer.UpdateConfig(newCfg.PrinterName, newCfg.PrinterMode, newCfg.LabelConfig)
+	}
+	if sm.regular != nil {
+		sm.regular.UpdateConfig(newCfg.RegularParcels)
+	}
+	if sm.hook != nil {
+		sm.hook.UpdateConfig(&newCfg)
+	}
+	if sound != nil {
+		sound.SetEnabled(newCfg.SoundEnabled)
+	}
+	if voice != nil {
+		voice.UpdateConfig(newCfg.VoiceEnabled, newCfg.VoiceRate)
+	}
+	if sm.db != nil {
+		if err := sm.db.SyncCellRanges(newCfg.CellRanges); err != nil {
+			log.Printf("[Server:Config:WARN] Ошибка синхронизации ячеек в БД: %v", err)
+		}
+		sm.db.LogHistory("config_updated", "", "", fmt.Sprintf("Настройки обновлены: принтер=%s, этикетка=%dx%d мм, диапазонов=%d",
+			newCfg.PrinterName, newCfg.LabelConfig.WidthMM, newCfg.LabelConfig.HeightMM, len(newCfg.CellRanges)))
+	}
+
+	msg := "Настройки сохранены и применены"
+	if portChanged {
+		msg += " (для смены порта требуется перезапуск агента)"
+	}
+
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":       "ok",
+		"message":      msg,
+		"port_changed": portChanged,
+		"config":       newCfg,
+	})
+}
+
+// SystemPrinterInfo описывает установленный в Windows принтер
+type SystemPrinterInfo struct {
+	Name   string `json:"name"`
+	Port   string `json:"port"`
+	Status string `json:"status"`
+}
+
+func (sm *ServerManager) handleListPrinters(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+
+	psCmd := `Get-Printer | Select-Object Name, PortName, @{Name='Status';Expression={$_.PrinterStatus.ToString()}} | ConvertTo-Json -Compress`
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, err := cmd.Output()
+
+	var printers []SystemPrinterInfo
+	if err == nil && len(bytes.TrimSpace(out)) > 0 {
+		raw := bytes.TrimSpace(out)
+		type psPrinter struct {
+			Name     string `json:"Name"`
+			PortName string `json:"PortName"`
+			Status   string `json:"Status"`
+		}
+		if raw[0] == '[' {
+			var arr []psPrinter
+			if json.Unmarshal(raw, &arr) == nil {
+				for _, p := range arr {
+					printers = append(printers, SystemPrinterInfo{Name: p.Name, Port: p.PortName, Status: p.Status})
+				}
+			}
+		} else {
+			var single psPrinter
+			if json.Unmarshal(raw, &single) == nil && single.Name != "" {
+				printers = append(printers, SystemPrinterInfo{Name: single.Name, Port: single.PortName, Status: single.Status})
+			}
+		}
+	}
+
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":   "ok",
+		"printers": printers,
 	})
 }
 
@@ -1117,7 +1413,7 @@ const dashboardHTML = `<!DOCTYPE html>
 
     @media print {
       body { background: #fff !important; color: #000 !important; padding: 10px !important; }
-      header, .grid-stats, .controls-card, .cells-container, .cell-group, .cells-grid, .cells-horizontal-row, .cell-chip, .cell-card, .history-card, .section-title, #cellsGrid, #logTable, footer, .btn, .qr-checkbox, .large-range-checkbox, .btn-qr-single {
+      header, .grid-stats, .controls-card, .cells-container, .cell-group, .cells-grid, .cells-horizontal-row, .cell-chip, .cell-card, .history-card, .section-title, #cellsGrid, #logTable, footer, .btn, .qr-checkbox, .large-range-checkbox, .btn-qr-single, .modal-overlay {
         display: none !important;
       }
       .container { max-width: 100% !important; margin: 0 !important; }
@@ -1151,6 +1447,136 @@ const dashboardHTML = `<!DOCTYPE html>
         box-shadow: none !important;
       }
     }
+
+    /* Модальное окно настроек (ENV / Диапазоны / Этикетки) */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.8);
+      backdrop-filter: blur(4px);
+      z-index: 1000;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 24px 16px;
+      overflow-y: auto;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal-box {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 960px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      margin: auto 0;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.6);
+    }
+    .modal-header h2 { font-size: 18px; font-weight: 700; color: #fff; }
+    .modal-body {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      max-height: 75vh;
+      overflow-y: auto;
+    }
+    .modal-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.6);
+    }
+    .settings-section {
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .settings-section-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #38bdf8;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+    }
+    .form-field { display: flex; flex-direction: column; gap: 5px; }
+    .form-field label { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+    .form-input, .form-select {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      width: 100%;
+    }
+    .form-input:focus, .form-select:focus { outline: none; border-color: var(--ozon-blue); }
+    .preset-group { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .preset-btn {
+      background: #0f172a;
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .preset-btn.active {
+      background: var(--ozon-blue);
+      border-color: var(--ozon-blue);
+      color: #fff;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      cursor: pointer;
+      user-select: none;
+      padding: 6px 0;
+    }
+    .toggle-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--ozon-blue); cursor: pointer; }
+    .range-editor-list { display: flex; flex-direction: column; gap: 10px; }
+    .range-row {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: grid;
+      grid-template-columns: 1.5fr 0.7fr 0.6fr 0.6fr 1.8fr auto;
+      gap: 8px;
+      align-items: end;
+    }
+    @media (max-width: 780px) {
+      .range-row { grid-template-columns: 1fr 1fr; }
+    }
+    .btn-danger { background: #991b1b; border-color: #7f1d1d; color: #fff; }
+    .btn-danger:hover { background: #b91c1c; }
+    .settings-msg { font-size: 13px; font-weight: 600; }
+    .settings-msg.ok { color: var(--free-green); }
+    .settings-msg.err { color: var(--occupied-red); }
   </style>
 </head>
 <body>
@@ -1185,10 +1611,19 @@ const dashboardHTML = `<!DOCTYPE html>
 
     <div class="controls-card">
       <div class="controls-title">⚡ Быстрые действия</div>
-      <div id="btnGroup" class="btn-group">
+      <div id="btnGroup" class="btn-group" style="align-items: center;">
         <button id="btnSyncOzon" class="btn btn-primary" onclick="syncOzon()">🔄 Синхронизировать с Ozon</button>
-        <button id="btnTestPrint" class="btn" onclick="testPrint()">🖨️ Тестовая печать TSPL</button>
-        <button id="btnPrintAllRangesQuick" class="btn" style="background: #0284c7; border-color: #0369a1;" onclick="printRangesLarge(true)">🏷️ Печать всех диапазонов крупно (58x40)</button>
+        <button id="btnTestPrint" class="btn" onclick="testPrint()">🖨️ Тестовая печать TSPL (<span class="label-size-text">58x40</span>)</button>
+        <button id="btnPrintAllRangesQuick" class="btn" style="background: #0284c7; border-color: #0369a1;" onclick="printRangesLarge(true)">🏷️ Печать всех диапазонов крупно (<span class="label-size-text">58x40</span>)</button>
+        <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); background: #0f172a; border: 1px solid var(--border); padding: 4px 10px; border-radius: 8px;">
+          <span>📐 Этикетка:</span>
+          <select id="quickLabelFormat" class="form-select" style="width: auto; padding: 4px 8px; border: none; background: transparent; font-weight: 600;" onchange="onQuickLabelFormatChange()">
+            <option value="40x30">40×30 мм</option>
+            <option value="58x40">58×40 мм</option>
+            <option value="custom">Свой размер...</option>
+          </select>
+        </label>
+        <button id="btnOpenSettings" class="btn" style="background: #0f766e; border-color: #115e59;" onclick="openSettingsModal()">⚙️ Настройки и диапазоны</button>
       </div>
     </div>
 
@@ -1201,7 +1636,7 @@ const dashboardHTML = `<!DOCTYPE html>
       <span>📱 QR-коды активации диапазонов</span>
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
         <button class="btn" style="font-size: 12px; padding: 4px 10px;" onclick="toggleSelectAllQRs()">Выбрать все</button>
-        <button id="btnPrintSelectedQRs" class="btn btn-primary" style="font-size: 12px; padding: 4px 12px;" onclick="printSelectedQRs()">🖨️ Печать на Xprinter (58x40)</button>
+        <button id="btnPrintSelectedQRs" class="btn btn-primary" style="font-size: 12px; padding: 4px 12px;" onclick="printSelectedQRs()">🖨️ Печать на Xprinter (<span class="label-size-text">58x40</span>)</button>
         <button class="btn" style="font-size: 12px; padding: 4px 12px;" onclick="printA4Sheet()">📄 Печать листа А4</button>
       </div>
     </div>
@@ -1210,10 +1645,10 @@ const dashboardHTML = `<!DOCTYPE html>
     </div>
 
     <div class="section-title">
-      <span>🏷️ Крупные этикетки диапазонов (58x40 мм, без имени и QR)</span>
+      <span>🏷️ Крупные этикетки диапазонов (<span class="label-size-text">58x40</span> мм, без имени и QR)</span>
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
         <button class="btn" style="font-size: 12px; padding: 4px 10px;" onclick="toggleSelectAllLargeRanges()">Выбрать все</button>
-        <button id="btnPrintSelectedLargeRanges" class="btn btn-primary" style="font-size: 12px; padding: 4px 12px; background: #0284c7; border-color: #0369a1;" onclick="printSelectedLargeRanges()">🖨️ Печать на Xprinter (58x40)</button>
+        <button id="btnPrintSelectedLargeRanges" class="btn btn-primary" style="font-size: 12px; padding: 4px 12px; background: #0284c7; border-color: #0369a1;" onclick="printSelectedLargeRanges()">🖨️ Печать на Xprinter (<span class="label-size-text">58x40</span>)</button>
         <button class="btn" style="font-size: 12px; padding: 4px 12px;" onclick="printLargeRangesBrowser()">📄 Печать в браузере</button>
       </div>
     </div>
@@ -1235,6 +1670,156 @@ const dashboardHTML = `<!DOCTYPE html>
         </thead>
         <tbody id="historyBody"></tbody>
       </table>
+    </div>
+  </div>
+
+  <!-- Модальное окно настроек -->
+  <div id="settingsModal" class="modal-overlay" onclick="if(event.target===this) closeSettingsModal()">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2>⚙️ Настройки агента, принтера и диапазонов</h2>
+        <button class="btn" style="padding: 4px 10px;" onclick="closeSettingsModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- 1. Диапазоны ячеек КГТ -->
+        <div class="settings-section">
+          <div class="settings-section-title">
+            <span>📦 Диапазоны ячеек КГТ (cell_ranges)</span>
+            <button class="btn btn-primary" style="font-size: 12px; padding: 5px 10px;" onclick="addRangeRow()">+ Добавить диапазон</button>
+          </div>
+          <div id="rangesEditorList" class="range-editor-list"></div>
+        </div>
+
+        <!-- 2. Принтер и этикетка -->
+        <div class="settings-section">
+          <div class="settings-section-title">
+            <span>🖨️ Принтер и формат этикеток</span>
+          </div>
+          <div class="form-grid" style="margin-bottom: 12px;">
+            <div class="form-field">
+              <label>Формат этикетки</label>
+              <select id="cfgLabelPreset" class="form-select" onchange="onSettingsPresetChange()">
+                <option value="40x30">40×30 мм (компактная)</option>
+                <option value="58x40">58×40 мм (стандартная)</option>
+                <option value="custom">Свой размер (указать ниже)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="form-field">
+              <label>Принтер в системе Windows</label>
+              <select id="cfgPrinterSelect" class="form-select" onchange="onPrinterSelectChange()"></select>
+            </div>
+            <div class="form-field">
+              <label>Имя принтера (вручную)</label>
+              <input id="cfgPrinterName" class="form-input" type="text" placeholder="Xprinter XP-365B">
+            </div>
+            <div class="form-field">
+              <label>Режим печати</label>
+              <select id="cfgPrinterMode" class="form-select">
+                <option value="winspool">winspool (прямая RAW)</option>
+                <option value="powershell">powershell (fallback)</option>
+                <option value="mock">mock (тест без печати)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Ширина этикетки (мм)</label>
+              <input id="cfgLabelWidth" class="form-input" type="number" min="20" max="120" oninput="onManualLabelSizeInput()">
+            </div>
+            <div class="form-field">
+              <label>Высота этикетки (мм)</label>
+              <input id="cfgLabelHeight" class="form-input" type="number" min="15" max="120" oninput="onManualLabelSizeInput()">
+            </div>
+            <div class="form-field">
+              <label>Зазор GAP (мм)</label>
+              <input id="cfgLabelGap" class="form-input" type="number" min="1" max="10">
+            </div>
+            <div class="form-field">
+              <label>Ориентация (DIRECTION)</label>
+              <select id="cfgLabelDirection" class="form-select">
+                <option value="1">1 (стандартная)</option>
+                <option value="0">0 (перевернутая)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Кодировка (CODEPAGE)</label>
+              <select id="cfgLabelCodepage" class="form-select">
+                <option value="UTF-8">UTF-8</option>
+                <option value="1251">1251 (Windows-1251)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Обычные посылки -->
+        <div class="settings-section">
+          <div class="settings-section-title">
+            <span>📬 Обычные посылки (regular_parcels)</span>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 10px;">
+            <label class="toggle-row"><input id="cfgRegEnabled" type="checkbox"> Модуль включен</label>
+            <label class="toggle-row"><input id="cfgRegAutoPrint" type="checkbox"> Автопечать стикера полки</label>
+            <label class="toggle-row"><input id="cfgRegVoice" type="checkbox"> Озвучивать обычные полки</label>
+            <label class="toggle-row"><input id="cfgRegSyncSize" type="checkbox" checked onchange="syncRegularSizeFromKGT()"> Размер этикетки как у КГТ</label>
+          </div>
+          <div class="form-grid" id="regSizeGrid">
+            <div class="form-field">
+              <label>Ширина (мм)</label>
+              <input id="cfgRegWidth" class="form-input" type="number" min="20" max="120">
+            </div>
+            <div class="form-field">
+              <label>Высота (мм)</label>
+              <input id="cfgRegHeight" class="form-input" type="number" min="15" max="120">
+            </div>
+            <div class="form-field">
+              <label>Зазор GAP (мм)</label>
+              <input id="cfgRegGap" class="form-input" type="number" min="1" max="10">
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Сканер, звук, голос и система -->
+        <div class="settings-section">
+          <div class="settings-section-title">
+            <span>🔊 Сканер, оповещения и система</span>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 12px;">
+            <label class="toggle-row"><input id="cfgContinuousScan" type="checkbox"> Серийное сканирование (без повторного триггера)</label>
+            <label class="toggle-row"><input id="cfgSoundEnabled" type="checkbox"> Звуковые сигналы (Beep)</label>
+            <label class="toggle-row"><input id="cfgVoiceEnabled" type="checkbox"> Голосовая озвучка ячеек</label>
+          </div>
+          <div class="form-grid">
+            <div class="form-field">
+              <label>Таймаут ожидания КГТ (сек)</label>
+              <input id="cfgTimeoutSec" class="form-input" type="number" min="0" max="600">
+            </div>
+            <div class="form-field">
+              <label>Скорость голоса (-10..+10)</label>
+              <input id="cfgVoiceRate" class="form-input" type="number" min="-10" max="10">
+            </div>
+            <div class="form-field">
+              <label>Коды выхода (через запятую)</label>
+              <input id="cfgExitCodes" class="form-input" type="text" placeholder="EXIT_KGT_MODE, KGT_EXIT">
+            </div>
+            <div class="form-field">
+              <label>URL Ozon Turbo-PVZ</label>
+              <input id="cfgOzonURL" class="form-input" type="text" placeholder="https://turbo-pvz.ozon.ru">
+            </div>
+            <div class="form-field">
+              <label>Порт сервера (требует перезапуск)</label>
+              <input id="cfgServerPort" class="form-input" type="number" min="1024" max="65535">
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span id="settingsMsg" class="settings-msg"></span>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+          <button class="btn" onclick="closeSettingsModal()">Закрыть</button>
+          <button class="btn" onclick="saveSettings(true)">💾 Сохранить и пробная печать</button>
+          <button id="btnSaveSettings" class="btn btn-primary" onclick="saveSettings(false)">💾 Сохранить и применить</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1291,7 +1876,16 @@ const dashboardHTML = `<!DOCTYPE html>
         // Обновление счетчиков
         document.getElementById('freeCount').textContent = data.cells_free;
         document.getElementById('occupiedCount').textContent = data.cells_occupied;
-        document.getElementById('printerStatus').textContent = data.printer_name + ' (' + data.printer_mode + ')';
+        const lc = data.label_config || { width_mm: 58, height_mm: 40 };
+        const sizeLabel = (lc.width_mm || 58) + 'x' + (lc.height_mm || 40);
+        currentLabelSizeText = sizeLabel;
+        document.getElementById('printerStatus').textContent = data.printer_name + ' (' + data.printer_mode + ' • ' + sizeLabel + ' мм)';
+        document.querySelectorAll('.label-size-text').forEach(el => { el.textContent = sizeLabel; });
+        const quickSel = document.getElementById('quickLabelFormat');
+        if (quickSel) {
+          if (sizeLabel === '40x30' || sizeLabel === '58x40') quickSel.value = sizeLabel;
+          else quickSel.value = 'custom';
+        }
         
         const authEl = document.getElementById('authStatus');
         if (data.has_auth) {
@@ -1593,7 +2187,7 @@ const dashboardHTML = `<!DOCTYPE html>
       } finally {
         if (btn) {
           btn.disabled = false;
-          btn.textContent = '🖨️ Печать на Xprinter (58x40)';
+          btn.textContent = '🖨️ Печать на Xprinter (' + currentLabelSizeText + ')';
         }
         loadHistory();
       }
@@ -1662,7 +2256,7 @@ const dashboardHTML = `<!DOCTYPE html>
         card.innerHTML =
           '<input type="checkbox" class="large-range-checkbox" id="largeRangeCheck_' + item.id + '" checked onchange="toggleLargeRangeSelect(\'' + item.id + '\')">' +
           '<div class="qr-title">Диапазон ' + item.range_text + '</div>' +
-          '<div class="qr-desc">58x40 мм • КГТ • без QR</div>' +
+          '<div class="qr-desc">' + currentLabelSizeText + ' мм • КГТ • без QR</div>' +
           '<img class="range-label-img" src="' + item.image_data + '" alt="' + item.range_text + '" />' +
           '<button class="btn btn-qr-single" onclick="printSingleLargeRange(\'' + item.id + '\')">🖨️ Печать на Xprinter</button>';
         grid.appendChild(card);
@@ -1713,7 +2307,7 @@ const dashboardHTML = `<!DOCTYPE html>
       } finally {
         if (btn) {
           btn.disabled = false;
-          btn.textContent = '🏷️ Печать всех диапазонов крупно (58x40)';
+          btn.textContent = '🏷️ Печать всех диапазонов крупно (' + currentLabelSizeText + ')';
         }
         loadHistory();
       }
@@ -1756,7 +2350,7 @@ const dashboardHTML = `<!DOCTYPE html>
       } finally {
         if (btn) {
           btn.disabled = false;
-          btn.textContent = '🖨️ Печать на Xprinter (58x40)';
+          btn.textContent = '🖨️ Печать на Xprinter (' + currentLabelSizeText + ')';
         }
         loadHistory();
       }
@@ -1792,6 +2386,339 @@ const dashboardHTML = `<!DOCTYPE html>
         }
       });
       window.print();
+    }
+
+    let currentLabelSizeText = '58x40';
+    let editorRanges = [];
+
+    function escapeAttr(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    async function openSettingsModal() {
+      const modal = document.getElementById('settingsModal');
+      const msg = document.getElementById('settingsMsg');
+      msg.textContent = '';
+      msg.className = 'settings-msg';
+      modal.classList.add('open');
+
+      try {
+        const [cfgRes, prRes] = await Promise.all([
+          fetch('/api/v1/config'),
+          fetch('/api/v1/printers')
+        ]);
+        const cfgData = await cfgRes.json();
+        const prData = await prRes.json();
+        if (!cfgRes.ok || !cfgData.config) {
+          throw new Error(cfgData.error || 'Не удалось загрузить настройки');
+        }
+        const c = cfgData.config;
+
+        // Список принтеров Windows
+        const sel = document.getElementById('cfgPrinterSelect');
+        sel.innerHTML = '<option value="">— Выберите принтер —</option>';
+        const printers = prData.printers || [];
+        let matched = false;
+        printers.forEach(p => {
+          const opt = document.createElement('option');
+          opt.value = p.name;
+          opt.textContent = p.name + (p.port ? ' [' + p.port + ']' : '') + (p.status ? ' (' + p.status + ')' : '');
+          if (p.name === c.printer_name) {
+            opt.selected = true;
+            matched = true;
+          }
+          sel.appendChild(opt);
+        });
+        if (!matched && c.printer_name) {
+          const opt = document.createElement('option');
+          opt.value = c.printer_name;
+          opt.textContent = c.printer_name + ' (текущий)';
+          opt.selected = true;
+          sel.appendChild(opt);
+        }
+
+        document.getElementById('cfgPrinterName').value = c.printer_name || '';
+        document.getElementById('cfgPrinterMode').value = c.printer_mode || 'winspool';
+
+        const lc = c.label_config || {};
+        document.getElementById('cfgLabelWidth').value = lc.width_mm || 58;
+        document.getElementById('cfgLabelHeight').value = lc.height_mm || 40;
+        document.getElementById('cfgLabelGap').value = lc.gap_mm || 2;
+        document.getElementById('cfgLabelDirection').value = String(lc.direction ?? 1);
+        document.getElementById('cfgLabelCodepage').value = lc.codepage || 'UTF-8';
+        updatePresetButtons();
+
+        const rc = c.regular_parcels || {};
+        document.getElementById('cfgRegEnabled').checked = !!rc.enabled;
+        document.getElementById('cfgRegAutoPrint').checked = !!rc.auto_print;
+        document.getElementById('cfgRegVoice').checked = !!rc.voice_enabled;
+        document.getElementById('cfgRegWidth').value = rc.width_mm || lc.width_mm || 58;
+        document.getElementById('cfgRegHeight').value = rc.height_mm || lc.height_mm || 40;
+        document.getElementById('cfgRegGap').value = rc.gap_mm || lc.gap_mm || 2;
+        const isSynced = (rc.width_mm === lc.width_mm && rc.height_mm === lc.height_mm);
+        document.getElementById('cfgRegSyncSize').checked = isSynced;
+        syncRegularSizeFromKGT();
+
+        document.getElementById('cfgContinuousScan').checked = !!c.continuous_scan;
+        document.getElementById('cfgSoundEnabled').checked = !!c.sound_enabled;
+        document.getElementById('cfgVoiceEnabled').checked = !!c.voice_enabled;
+        document.getElementById('cfgTimeoutSec').value = c.inactivity_timeout_seconds ?? 30;
+        document.getElementById('cfgVoiceRate').value = c.voice_rate ?? 5;
+        document.getElementById('cfgExitCodes').value = (c.exit_trigger_codes || []).join(', ');
+        document.getElementById('cfgOzonURL').value = c.ozon_base_url || 'https://turbo-pvz.ozon.ru';
+        document.getElementById('cfgServerPort').value = c.server_port || 8080;
+
+        editorRanges = (c.cell_ranges || []).map(r => ({
+          name: r.name || '',
+          prefix: r.prefix || 'КГТ-',
+          start: r.start || 1,
+          end: r.end || 10,
+          trigger_codes: (r.trigger_codes || []).join(', ')
+        }));
+        renderRangesEditor();
+      } catch (e) {
+        msg.textContent = '❌ ' + e.message;
+        msg.className = 'settings-msg err';
+      }
+    }
+
+    function closeSettingsModal() {
+      document.getElementById('settingsModal').classList.remove('open');
+    }
+
+    function onPrinterSelectChange() {
+      const sel = document.getElementById('cfgPrinterSelect');
+      if (sel.value) {
+        document.getElementById('cfgPrinterName').value = sel.value;
+      }
+    }
+
+    function updatePresetButtons() {
+      const w = parseInt(document.getElementById('cfgLabelWidth').value, 10);
+      const h = parseInt(document.getElementById('cfgLabelHeight').value, 10);
+      const sel = document.getElementById('cfgLabelPreset');
+      if (!sel) return;
+      if (w === 40 && h === 30) sel.value = '40x30';
+      else if (w === 58 && h === 40) sel.value = '58x40';
+      else sel.value = 'custom';
+    }
+
+    function onSettingsPresetChange() {
+      const sel = document.getElementById('cfgLabelPreset');
+      if (!sel) return;
+      if (sel.value === '40x30') applyLabelPreset(40, 30);
+      else if (sel.value === '58x40') applyLabelPreset(58, 40);
+    }
+
+    async function onQuickLabelFormatChange() {
+      const sel = document.getElementById('quickLabelFormat');
+      if (!sel) return;
+      if (sel.value === 'custom') {
+        openSettingsModal();
+        return;
+      }
+      const parts = sel.value.split('x');
+      const w = parseInt(parts[0], 10);
+      const h = parseInt(parts[1], 10);
+      if (!w || !h) return;
+
+      try {
+        const cfgRes = await fetch('/api/v1/config');
+        const cfgData = await cfgRes.json();
+        if (!cfgRes.ok || !cfgData.config) throw new Error('Не удалось прочитать настройки');
+        const c = cfgData.config;
+        c.label_config = c.label_config || {};
+        c.label_config.width_mm = w;
+        c.label_config.height_mm = h;
+        c.regular_parcels = c.regular_parcels || {};
+        c.regular_parcels.width_mm = w;
+        c.regular_parcels.height_mm = h;
+
+        const saveRes = await fetch('/api/v1/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(c)
+        });
+        if (!saveRes.ok) {
+          const errData = await saveRes.json().catch(() => ({}));
+          throw new Error(errData.error || 'Ошибка сохранения формата');
+        }
+        await loadStatus();
+        await loadLargeRanges();
+      } catch (e) {
+        alert('❌ ' + e.message);
+        loadStatus();
+      }
+    }
+
+    function applyLabelPreset(w, h) {
+      document.getElementById('cfgLabelWidth').value = w;
+      document.getElementById('cfgLabelHeight').value = h;
+      updatePresetButtons();
+      syncRegularSizeFromKGT();
+    }
+
+    function onManualLabelSizeInput() {
+      updatePresetButtons();
+      syncRegularSizeFromKGT();
+    }
+
+    function syncRegularSizeFromKGT() {
+      const synced = document.getElementById('cfgRegSyncSize').checked;
+      const grid = document.getElementById('regSizeGrid');
+      if (synced) {
+        document.getElementById('cfgRegWidth').value = document.getElementById('cfgLabelWidth').value;
+        document.getElementById('cfgRegHeight').value = document.getElementById('cfgLabelHeight').value;
+        document.getElementById('cfgRegGap').value = document.getElementById('cfgLabelGap').value;
+        grid.style.opacity = '0.5';
+        grid.style.pointerEvents = 'none';
+      } else {
+        grid.style.opacity = '1';
+        grid.style.pointerEvents = 'auto';
+      }
+    }
+
+    function syncRangesFromDOM() {
+      const rows = document.querySelectorAll('.range-row');
+      editorRanges = Array.from(rows).map(row => ({
+        name: row.querySelector('.r-name').value,
+        prefix: row.querySelector('.r-prefix').value,
+        start: parseInt(row.querySelector('.r-start').value, 10) || 1,
+        end: parseInt(row.querySelector('.r-end').value, 10) || 1,
+        trigger_codes: row.querySelector('.r-triggers').value
+      }));
+    }
+
+    function renderRangesEditor() {
+      const list = document.getElementById('rangesEditorList');
+      list.innerHTML = '';
+      editorRanges.forEach((r, idx) => {
+        const div = document.createElement('div');
+        div.className = 'range-row';
+        div.innerHTML =
+          '<div class="form-field"><label>Название зоны</label><input class="form-input r-name" value="' + escapeAttr(r.name) + '" placeholder="Зона 1"></div>' +
+          '<div class="form-field"><label>Префикс</label><input class="form-input r-prefix" value="' + escapeAttr(r.prefix) + '" placeholder="КГТ-"></div>' +
+          '<div class="form-field"><label>От</label><input class="form-input r-start" type="number" min="1" value="' + escapeAttr(r.start) + '"></div>' +
+          '<div class="form-field"><label>До</label><input class="form-input r-end" type="number" min="1" value="' + escapeAttr(r.end) + '"></div>' +
+          '<div class="form-field"><label>Триггер-коды (через запятую)</label><input class="form-input r-triggers" value="' + escapeAttr(r.trigger_codes) + '" placeholder="KGT_1_19, TRIGGER_KGT_1_19"></div>' +
+          '<div style="display:flex; gap:6px;">' +
+            '<button type="button" class="btn" title="Сгенерировать триггеры по От..До" style="padding:7px 9px;" onclick="autoGenRangeTriggers(' + idx + ')">⚡</button>' +
+            '<button type="button" class="btn btn-danger" title="Удалить диапазон" style="padding:7px 9px;" onclick="removeRangeRow(' + idx + ')">🗑️</button>' +
+          '</div>';
+        list.appendChild(div);
+      });
+    }
+
+    function addRangeRow() {
+      syncRangesFromDOM();
+      let nextStart = 1;
+      if (editorRanges.length > 0) {
+        nextStart = Math.max(...editorRanges.map(r => r.end || 0)) + 1;
+      }
+      const nextEnd = nextStart + 19;
+      editorRanges.push({
+        name: 'Зона ' + (editorRanges.length + 1),
+        prefix: 'КГТ-',
+        start: nextStart,
+        end: nextEnd,
+        trigger_codes: 'KGT_' + nextStart + '_' + nextEnd + ', TRIGGER_KGT_' + nextStart + '_' + nextEnd + ', КГТ_' + nextStart + '_' + nextEnd
+      });
+      renderRangesEditor();
+    }
+
+    function removeRangeRow(idx) {
+      syncRangesFromDOM();
+      editorRanges.splice(idx, 1);
+      renderRangesEditor();
+    }
+
+    function autoGenRangeTriggers(idx) {
+      syncRangesFromDOM();
+      const r = editorRanges[idx];
+      if (!r) return;
+      r.trigger_codes = 'KGT_' + r.start + '_' + r.end + ', TRIGGER_KGT_' + r.start + '_' + r.end + ', КГТ_' + r.start + '_' + r.end;
+      renderRangesEditor();
+    }
+
+    async function saveSettings(andTestPrint) {
+      syncRangesFromDOM();
+      const msg = document.getElementById('settingsMsg');
+      const btn = document.getElementById('btnSaveSettings');
+      msg.textContent = '⏳ Сохранение...';
+      msg.className = 'settings-msg';
+      if (btn) btn.disabled = true;
+
+      const labelW = parseInt(document.getElementById('cfgLabelWidth').value, 10) || 58;
+      const labelH = parseInt(document.getElementById('cfgLabelHeight').value, 10) || 40;
+      const labelGap = parseInt(document.getElementById('cfgLabelGap').value, 10) || 2;
+      const labelDir = parseInt(document.getElementById('cfgLabelDirection').value, 10);
+      const labelCp = document.getElementById('cfgLabelCodepage').value || 'UTF-8';
+      const synced = document.getElementById('cfgRegSyncSize').checked;
+
+      const payload = {
+        server_port: parseInt(document.getElementById('cfgServerPort').value, 10) || 8080,
+        printer_name: document.getElementById('cfgPrinterName').value.trim(),
+        printer_mode: document.getElementById('cfgPrinterMode').value,
+        cell_ranges: editorRanges.map(r => ({
+          name: r.name.trim(),
+          prefix: r.prefix.trim() || 'КГТ-',
+          start: parseInt(r.start, 10) || 1,
+          end: parseInt(r.end, 10) || 1,
+          trigger_codes: r.trigger_codes.split(',').map(s => s.trim()).filter(Boolean)
+        })),
+        exit_trigger_codes: document.getElementById('cfgExitCodes').value.split(',').map(s => s.trim()).filter(Boolean),
+        inactivity_timeout_seconds: parseInt(document.getElementById('cfgTimeoutSec').value, 10) || 0,
+        continuous_scan: document.getElementById('cfgContinuousScan').checked,
+        sound_enabled: document.getElementById('cfgSoundEnabled').checked,
+        voice_enabled: document.getElementById('cfgVoiceEnabled').checked,
+        voice_rate: parseInt(document.getElementById('cfgVoiceRate').value, 10) || 5,
+        ozon_base_url: document.getElementById('cfgOzonURL').value.trim() || 'https://turbo-pvz.ozon.ru',
+        label_config: {
+          width_mm: labelW,
+          height_mm: labelH,
+          gap_mm: labelGap,
+          direction: isNaN(labelDir) ? 1 : labelDir,
+          codepage: labelCp
+        },
+        regular_parcels: {
+          enabled: document.getElementById('cfgRegEnabled').checked,
+          auto_print: document.getElementById('cfgRegAutoPrint').checked,
+          voice_enabled: document.getElementById('cfgRegVoice').checked,
+          width_mm: synced ? labelW : (parseInt(document.getElementById('cfgRegWidth').value, 10) || labelW),
+          height_mm: synced ? labelH : (parseInt(document.getElementById('cfgRegHeight').value, 10) || labelH),
+          gap_mm: synced ? labelGap : (parseInt(document.getElementById('cfgRegGap').value, 10) || labelGap),
+          direction: isNaN(labelDir) ? 1 : labelDir,
+          codepage: labelCp
+        }
+      };
+
+      try {
+        const res = await fetch('/api/v1/config', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Ошибка сохранения');
+        }
+        msg.textContent = '✅ ' + data.message;
+        msg.className = 'settings-msg ok';
+
+        await loadStatus();
+        await loadQRCodes();
+        await loadLargeRanges();
+        await loadHistory();
+
+        if (andTestPrint) {
+          await testPrint();
+        }
+      } catch (e) {
+        msg.textContent = '❌ ' + e.message;
+        msg.className = 'settings-msg err';
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     }
 
     setInterval(() => {

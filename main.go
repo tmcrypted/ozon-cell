@@ -112,6 +112,29 @@ func loadConfig(path string) (*Config, error) {
 	return &cfg, nil
 }
 
+// saveConfig атомарно сохраняет конфигурацию в JSON-файл
+func saveConfig(path string, cfg *Config) error {
+	if path == "" {
+		return nil
+	}
+	outBytes, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("ошибка сериализации конфига: %w", err)
+	}
+	tmpPath := path + ".tmp"
+	if err := os.WriteFile(tmpPath, outBytes, 0644); err != nil {
+		return fmt.Errorf("ошибка записи временного конфига: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		// Fallback для Windows, если целевой файл временно занят
+		_ = os.Remove(tmpPath)
+		if wErr := os.WriteFile(path, outBytes, 0644); wErr != nil {
+			return fmt.Errorf("ошибка сохранения конфига: %w", wErr)
+		}
+	}
+	return nil
+}
+
 func main() {
 	configPath := flag.String("config", "config.json", "Путь к файлу конфигурации")
 	dbPath := flag.String("db", "kgt.db", "Путь к файлу SQLite базы данных")
@@ -129,6 +152,9 @@ func main() {
 	}
 	if *mockPrinter {
 		cfg.PrinterMode = "mock"
+	} else if detected := detectOnlinePrinter(cfg.PrinterName); detected != "" && detected != cfg.PrinterName {
+		log.Printf("[Config] Автоопределение принтера: '%s' недоступен/оффлайн, выбран активный '%s'", cfg.PrinterName, detected)
+		cfg.PrinterName = detected
 	}
 
 	log.Printf("[Config] Принтер: %s (%s)", cfg.PrinterName, cfg.PrinterMode)
@@ -183,6 +209,7 @@ func main() {
 
 	// 7. Инициализация и запуск локального веб-сервера
 	server := NewServerManager(cfg, db, ozon, printer, hookMgr, regularMgr)
+	server.SetConfigRuntime(*configPath, sound, voice)
 
 	// Запуск HTTP-сервера в отдельной горутине
 	go func() {

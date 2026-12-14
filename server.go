@@ -491,16 +491,26 @@ func (sm *ServerManager) GetAvailableQRCodes() []QRCodeItem {
 
 	// 1. Диапазоны КГТ
 	for _, cr := range cellRanges {
-		trigger := cr.Name
+		id := strings.TrimSpace(cr.Name)
+		if id == "" {
+			id = fmt.Sprintf("RANGE_%d_%d", cr.Start, cr.End)
+		}
+		title := strings.TrimSpace(cr.Name)
+		if title == "" {
+			title = fmt.Sprintf("Диапазон %s%d..%s%d", cr.Prefix, cr.Start, cr.Prefix, cr.End)
+		}
+		trigger := fmt.Sprintf("KGT_%d_%d", cr.Start, cr.End)
 		// Первое попадание в массиве слов trigger_codes
 		if len(cr.TriggerCodes) > 0 && strings.TrimSpace(cr.TriggerCodes[0]) != "" {
 			trigger = strings.TrimSpace(cr.TriggerCodes[0])
+		} else if strings.TrimSpace(cr.Name) != "" {
+			trigger = strings.TrimSpace(cr.Name)
 		}
 
 		item := QRCodeItem{
-			ID:          cr.Name,
-			Name:        cr.Name,
-			Title:       cr.Name,
+			ID:          id,
+			Name:        title,
+			Title:       title,
 			TriggerCode: trigger,
 			Description: fmt.Sprintf("Ячейки %s%d..%s%d", cr.Prefix, cr.Start, cr.Prefix, cr.End),
 			IsExit:      false,
@@ -2078,25 +2088,58 @@ const dashboardHTML = `<!DOCTYPE html>
         return;
       }
 
-      qrItems.forEach(item => {
+      qrItems.forEach((item, idx) => {
         const card = document.createElement('div');
         card.className = 'qr-card selected';
-        card.id = 'qrCard_' + item.id;
+        card.id = 'qrCard_' + idx;
 
-        card.innerHTML =
-          '<input type="checkbox" class="qr-checkbox" id="qrCheck_' + item.id + '" checked onchange="toggleQRSelect(\'' + item.id + '\')">' +
-          '<div class="qr-title">' + item.title + '</div>' +
-          '<div class="qr-desc">' + item.description + '</div>' +
-          '<img class="qr-img" src="' + item.image_data + '" alt="' + item.trigger_code + '" />' +
-          '<div><span class="qr-code-text">' + item.trigger_code + '</span></div>' +
-          '<button class="btn btn-qr-single" onclick="printSingleQR(\'' + item.id + '\')">🖨️ Печать на Xprinter</button>';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.className = 'qr-checkbox';
+        chk.id = 'qrCheck_' + idx;
+        chk.checked = true;
+        chk.addEventListener('change', () => toggleQRSelect(idx));
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'qr-title';
+        titleEl.textContent = item.title || item.name || item.trigger_code || '';
+
+        const descEl = document.createElement('div');
+        descEl.className = 'qr-desc';
+        descEl.textContent = item.description || '';
+
+        card.appendChild(chk);
+        card.appendChild(titleEl);
+        card.appendChild(descEl);
+
+        if (item.image_data) {
+          const img = document.createElement('img');
+          img.className = 'qr-img';
+          img.src = item.image_data;
+          img.alt = item.trigger_code || '';
+          card.appendChild(img);
+        }
+
+        const codeWrap = document.createElement('div');
+        const codeSpan = document.createElement('span');
+        codeSpan.className = 'qr-code-text';
+        codeSpan.textContent = item.trigger_code || '';
+        codeWrap.appendChild(codeSpan);
+        card.appendChild(codeWrap);
+
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-qr-single';
+        btn.textContent = '🖨️ Печать на Xprinter';
+        btn.addEventListener('click', () => printSingleQR(item.id));
+        card.appendChild(btn);
+
         grid.appendChild(card);
       });
     }
 
-    function toggleQRSelect(id) {
-      const chk = document.getElementById('qrCheck_' + id);
-      const card = document.getElementById('qrCard_' + id);
+    function toggleQRSelect(idx) {
+      const chk = document.getElementById('qrCheck_' + idx);
+      const card = document.getElementById('qrCard_' + idx);
       if (chk && card) {
         if (chk.checked) card.classList.add('selected');
         else card.classList.remove('selected');
@@ -2109,15 +2152,15 @@ const dashboardHTML = `<!DOCTYPE html>
       const allChecked = Array.from(checkboxes).every(c => c.checked);
       checkboxes.forEach(c => {
         c.checked = !allChecked;
-        const id = c.id.replace('qrCheck_', '');
-        toggleQRSelect(id);
+        const idx = c.id.replace('qrCheck_', '');
+        toggleQRSelect(idx);
       });
     }
 
     async function printSelectedQRs() {
       const selected = [];
-      qrItems.forEach(item => {
-        const chk = document.getElementById('qrCheck_' + item.id);
+      qrItems.forEach((item, idx) => {
+        const chk = document.getElementById('qrCheck_' + idx);
         if (chk && chk.checked) {
           selected.push(item.id);
         }

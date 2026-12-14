@@ -48,9 +48,7 @@ func loadConfig(path string) (*Config, error) {
 				ServerPort:  8080,
 				PrinterName: "Xprinter XP-365B",
 				PrinterMode: "winspool",
-				CellRanges: []CellRangeConfig{
-					{Prefix: "КГТ-", Start: 20, End: 40},
-				},
+				CellRanges: defaultCellRanges(),
 				TriggerCodes: []string{
 					"TRIGGER_KGT_20_40",
 					"KGT_MODE",
@@ -63,13 +61,25 @@ func loadConfig(path string) (*Config, error) {
 				InactivityTimeoutSeconds: 30,
 				ContinuousScan:           false,
 				SoundEnabled:             true,
+				VoiceEnabled:             true,
+				VoiceRate:                5,
 				OzonBaseURL:              "https://turbo-pvz.ozon.ru",
 				LabelConfig: LabelConfig{
-					WidthMM:   58,
-					HeightMM:  40,
+					WidthMM:   40,
+					HeightMM:  30,
 					GapMM:     2,
 					Direction: 1,
 					Codepage:  "UTF-8",
+				},
+				RegularParcels: regular.Config{
+					Enabled:      true,
+					AutoPrint:    true,
+					VoiceEnabled: false,
+					WidthMM:      40,
+					HeightMM:     30,
+					GapMM:        2,
+					Direction:    1,
+					Codepage:     "UTF-8",
 				},
 			}
 			outBytes, _ := json.MarshalIndent(defaultCfg, "", "  ")
@@ -95,9 +105,7 @@ func loadConfig(path string) (*Config, error) {
 		cfg.PrinterMode = "winspool"
 	}
 	if len(cfg.CellRanges) == 0 {
-		cfg.CellRanges = []CellRangeConfig{
-			{Prefix: "КГТ-", Start: 20, End: 40},
-		}
+		cfg.CellRanges = defaultCellRanges()
 	}
 	if len(cfg.TriggerCodes) == 0 {
 		cfg.TriggerCodes = []string{"TRIGGER_KGT_20_40", "KGT_MODE"}
@@ -110,6 +118,39 @@ func loadConfig(path string) (*Config, error) {
 	}
 
 	return &cfg, nil
+}
+
+func defaultCellRanges() []CellRangeConfig {
+	return []CellRangeConfig{
+		{
+			Name:         "Зона 1 (Низ / Пол)",
+			Prefix:       "КГТ-",
+			Start:        1,
+			End:          19,
+			TriggerCodes: []string{"KGT_1_19", "TRIGGER_KGT_1_19", "КГТ_1_19"},
+		},
+		{
+			Name:         "Зона 2 (Средний ряд)",
+			Prefix:       "КГТ-",
+			Start:        20,
+			End:          50,
+			TriggerCodes: []string{"KGT_20_50", "TRIGGER_KGT_20_50", "КГТ_20_50"},
+		},
+		{
+			Name:         "Зона 3 (Верх слева)",
+			Prefix:       "КГТ-",
+			Start:        51,
+			End:          80,
+			TriggerCodes: []string{"KGT_51_80", "TRIGGER_KGT_51_80", "КГТ_51_80"},
+		},
+		{
+			Name:         "Зона 4 (Верх справа)",
+			Prefix:       "КГТ-",
+			Start:        81,
+			End:          110,
+			TriggerCodes: []string{"KGT_81_110", "TRIGGER_KGT_81_110", "КГТ_81_110"},
+		},
+	}
 }
 
 // saveConfig атомарно сохраняет конфигурацию в JSON-файл

@@ -46,15 +46,37 @@ type WarehouseRemainsRequest struct {
 	Skip             int      `json:"skip"`
 }
 
+// OzonSyncStatus отражает реальное состояние подключения браузерного расширения и синхронизации с Ozon API
+type OzonSyncStatus struct {
+	State              string `json:"state"` // "connected", "token_only", "extension_only", "error", "syncing", "disconnected"
+	HasSavedAuth       bool   `json:"has_saved_auth"`
+	ExtensionLive      bool   `json:"extension_live"`
+	ExtensionLastSeen  string `json:"extension_last_seen"`
+	SyncInProgress     bool   `json:"sync_in_progress"`
+	LastSyncOK         bool   `json:"last_sync_ok"`
+	LastSyncAt         string `json:"last_sync_at"`
+	LastSyncAttemptAt  string `json:"last_sync_attempt_at"`
+	LastSyncError      string `json:"last_sync_error"`
+	AuthUpdatedAt      string `json:"auth_updated_at"`
+}
+
+const extensionLiveTTL = 150 * time.Second // 2.5 минуты (учитывает минутный alarm MV3)
+
 // OzonClient клиент для взаимодействия с API Turbo-PVZ
 type OzonClient struct {
-	baseURL       string
-	httpClient    *http.Client
-	auth          *AuthData
-	shelfNameToID map[string]int64
-	mu            sync.RWMutex
-	db            *DBManager
-	needsAuth     bool
+	baseURL           string
+	httpClient        *http.Client
+	auth              *AuthData
+	shelfNameToID     map[string]int64
+	mu                sync.RWMutex
+	db                *DBManager
+	needsAuth         bool
+	lastExtSeenAt     time.Time
+	syncInProgress    bool
+	lastSyncOK        bool
+	lastSyncOKAt      time.Time
+	lastSyncAttemptAt time.Time
+	lastSyncErr       string
 }
 
 // NewOzonClient создает новый экземпляр OzonClient
@@ -109,6 +131,93 @@ func (c *OzonClient) UpdateAuth(newAuth *AuthData) error {
 	log.Printf("[OzonClient] Учетные данные обновлены. Bearer: %t, Cookies: %t (Длина кук: %d)",
 		c.auth.BearerToken != "", c.auth.Cookies != "", len(c.auth.Cookies))
 	return nil
+}
+
+// RestoreAuth восстанавливает сохраненную сессию из SQLite без подмены UpdatedAt и без пометки "браузер онлайн".
+func (c *OzonClient) RestoreAuth(saved *AuthData) {
+	if saved == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	copied := *saved
+	copied.Headers = make(map[string]string)
+	for k, v := range saved.Headers {
+		copied.Headers[k] = v
+	}
+	c.auth = &copied
+	c.needsAuth = false
+}
+
+// MarkExtensionSeen фиксирует факт живого запроса от браузерного расширения в текущей сессии программы.
+func (c *OzonClient) MarkExtensionSeen() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lastExtSeenAt = time.Now()
+}
+
+// GetSyncStatus возвращает честное текущее состояние связи с расширением и Ozon API.
+func (c *OzonClient) GetSyncStatus() OzonSyncStatus {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	hasAuth := c.auth != nil && (c.auth.BearerToken != "" || c.auth.Cookies != "")
+	extLive := !c.lastExtSeenAt.IsZero() && time.Since(c.lastExtSeenAt) <= extensionLiveTTL
+
+	st := OzonSyncStatus{
+		HasSavedAuth:   hasAuth,
+		ExtensionLive:  extLive,
+		SyncInProgress: c.syncInProgress,
+		LastSyncOK:     c.lastSyncOK,
+		LastSyncError:  c.lastSyncErr,
+	}
+	if !c.lastExtSeenAt.IsZero() {
+		st.ExtensionLastSeen = c.lastExtSeenAt.Format("02.01.2006 15:04:05")
+	}
+	if !c.lastSyncOKAt.IsZero() {
+		st.LastSyncAt = c.lastSyncOKAt.Format("02.01.2006 15:04:05")
+	}
+	if !c.lastSyncAttemptAt.IsZero() {
+		st.LastSyncAttemptAt = c.lastSyncAttemptAt.Format("02.01.2006 15:04:05")
+	}
+	if c.auth != nil && !c.auth.UpdatedAt.IsZero() {
+		st.AuthUpdatedAt = c.auth.UpdatedAt.Format("02.01.2006 15:04:05")
+	}
+
+	switch {
+	case c.syncInProgress:
+		st.State = "syncing"
+	case c.needsAuth && hasAuth:
+		st.State = "error"
+	case c.lastSyncErr != "" && !c.lastSyncOK:
+		st.State = "error"
+	case extLive && c.lastSyncOK:
+		st.State = "connected"
+	case extLive && !c.lastSyncOK:
+		st.State = "extension_only"
+	case hasAuth && c.lastSyncOK:
+		st.State = "token_only"
+	case hasAuth && !c.lastSyncOK:
+		st.State = "token_unchecked"
+	default:
+		st.State = "disconnected"
+	}
+
+	return st
+}
+
+func isAuthRelatedError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "401") ||
+		strings.Contains(msg, "403") ||
+		strings.Contains(msg, "редирект") ||
+		strings.Contains(msg, "redirect") ||
+		strings.Contains(msg, "не авторизован") ||
+		strings.Contains(msg, "устарел") ||
+		strings.Contains(msg, "unauthorized")
 }
 
 // NeedsAuth сообщает, требуется ли клиенту свежая авторизация
@@ -872,22 +981,49 @@ func (c *OzonClient) PlaceItemInCell(cellName string, itemBarcode string) (*Arti
 
 // SyncWarehouseRemains выполняет полный цикл синхронизации с Ozon и сохраняет в SQLite
 func (c *OzonClient) SyncWarehouseRemains() error {
+	c.mu.Lock()
+	c.syncInProgress = true
+	c.lastSyncAttemptAt = time.Now()
+	c.mu.Unlock()
+
+	var syncErr error
+	defer func() {
+		c.mu.Lock()
+		c.syncInProgress = false
+		if syncErr != nil {
+			c.lastSyncOK = false
+			c.lastSyncErr = syncErr.Error()
+			if isAuthRelatedError(syncErr) {
+				c.needsAuth = true
+			}
+		} else {
+			c.lastSyncOK = true
+			c.lastSyncOKAt = time.Now()
+			c.lastSyncErr = ""
+			c.needsAuth = false
+		}
+		c.mu.Unlock()
+	}()
+
 	log.Printf("[OzonClient] Шаг 1/2: Запрос списка полок и их Ozon ID (/api2/address-storage/Movement/shelves)...")
 	shelves, err := c.FetchShelves()
 	if err != nil {
-		return fmt.Errorf("ошибка получения полок: %w", err)
+		syncErr = fmt.Errorf("ошибка получения полок: %w", err)
+		return syncErr
 	}
 	log.Printf("[OzonClient] Шаг 1/2: Успешно загружено %d полок. Сохранено в БД.", len(shelves))
 
 	log.Printf("[OzonClient] Шаг 2/2: Запрос остатков склада GetWarehouseRemains по ID ячеек...")
 	occupiedMap, err := c.FetchWarehouseRemains()
 	if err != nil {
-		return fmt.Errorf("ошибка отчета остатков: %w", err)
+		syncErr = fmt.Errorf("ошибка отчета остатков: %w", err)
+		return syncErr
 	}
 
 	if c.db != nil {
 		if err := c.db.BulkSyncWithOzon(occupiedMap); err != nil {
-			return fmt.Errorf("ошибка обновления ячеек в SQLite: %w", err)
+			syncErr = fmt.Errorf("ошибка обновления ячеек в SQLite: %w", err)
+			return syncErr
 		}
 	}
 

@@ -177,9 +177,14 @@ func AcquireSingleInstance() (uintptr, bool) {
 	mutexName, _ := syscall.UTF16PtrFromString("Local\\OzonCellKGTAgentSingleInstance")
 	h, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(mutexName)))
 	if err == syscall.Errno(errorAlreadyExists) {
-		cls, _ := syscall.UTF16PtrFromString(guiWindowClassName)
-		existing, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(cls)), 0)
+		titlePtr, _ := syscall.UTF16PtrFromString(desktopWindowTitle)
+		existing, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(titlePtr)))
+		if existing == 0 {
+			cls, _ := syscall.UTF16PtrFromString(guiWindowClassName)
+			existing, _, _ = procFindWindowW.Call(uintptr(unsafe.Pointer(cls)), 0)
+		}
 		if existing != 0 {
+			procShowWindow.Call(existing, swShow)
 			procShowWindow.Call(existing, swRestore)
 			procSetForegroundWindow.Call(existing)
 		}
@@ -276,13 +281,24 @@ func (g *AgentGUI) refreshUI() {
 			g.printer.GetPrinterName(), g.printer.GetMode(), lc.WidthMM, lc.HeightMM))
 	}
 
-	// 3. Авторизация Ozon
+	// 3. Авторизация и синхронизация Ozon
 	if g.ozon != nil {
-		if g.ozon.HasValidAuth() {
-			auth := g.ozon.GetAuth()
-			setControlText(g.lblOzon, fmt.Sprintf("Ozon Turbo-PVZ: ✅ Подключено (обновлено %s)", auth.UpdatedAt.Format("15:04:05")))
-		} else {
-			setControlText(g.lblOzon, "Ozon Turbo-PVZ: ⏳ Ожидание токена (откройте вкладку turbo-pvz.ozon.ru)")
+		st := g.ozon.GetSyncStatus()
+		switch st.State {
+		case "connected":
+			setControlText(g.lblOzon, fmt.Sprintf("Ozon Turbo-PVZ: ✅ Подключено (синхр. %s)", st.LastSyncAt))
+		case "token_only":
+			setControlText(g.lblOzon, fmt.Sprintf("Ozon Turbo-PVZ: ⚠️ Сессия работает (синхр. %s), браузер не активен", st.LastSyncAt))
+		case "extension_only":
+			setControlText(g.lblOzon, "Ozon Turbo-PVZ: ⏳ Браузер онлайн, ожидание синхронизации")
+		case "error":
+			setControlText(g.lblOzon, "Ozon Turbo-PVZ: ❌ Ошибка сессии — откройте turbo-pvz.ozon.ru")
+		case "syncing":
+			setControlText(g.lblOzon, "Ozon Turbo-PVZ: 🔄 Синхронизация...")
+		case "token_unchecked":
+			setControlText(g.lblOzon, fmt.Sprintf("Ozon Turbo-PVZ: ⏳ Старый токен (%s), браузер не открыт", st.AuthUpdatedAt))
+		default:
+			setControlText(g.lblOzon, "Ozon Turbo-PVZ: ⏳ Не подключено (откройте turbo-pvz.ozon.ru)")
 		}
 	}
 

@@ -484,6 +484,124 @@
       gap: 16px;
     }
     .footer-links { display: flex; gap: 16px; flex-wrap: wrap; }
+
+    /* Desktop App Preview Mockup */
+    .mockup-wrap {
+      max-width: 960px;
+      margin: 42px auto 0;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      background: #0b1120;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+      text-align: left;
+    }
+    .mockup-titlebar {
+      height: 36px;
+      background: #0a0f1d;
+      border-bottom: 1px solid #1e293b;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .mockup-dots { display: flex; gap: 7px; }
+    .mockup-dots span {
+      width: 10px; height: 10px; border-radius: 50%; background: #334155;
+    }
+    .mockup-body {
+      display: grid;
+      grid-template-columns: 196px 1fr;
+      min-height: 290px;
+    }
+    @media (max-width: 720px) {
+      .mockup-body { grid-template-columns: 1fr; }
+      .mockup-sidebar { display: none; }
+    }
+    .mockup-sidebar {
+      background: #0f172a;
+      border-right: 1px solid #1e293b;
+      padding: 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+    }
+    .mockup-nav {
+      padding: 7px 10px;
+      border-radius: 8px;
+      color: #94a3b8;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .mockup-nav.active {
+      background: rgba(0, 91, 255, 0.22);
+      color: #ffffff;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+    }
+    .mockup-quit {
+      margin-top: auto;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: #7f1d1d;
+      color: #fecaca;
+      text-align: center;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .mockup-main {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .mockup-topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #1e293b;
+    }
+    .mockup-pills { display: flex; gap: 6px; flex-wrap: wrap; font-size: 11px; font-weight: 600; }
+    .mpill { padding: 3px 8px; border-radius: 999px; background: #162036; border: 1px solid #263452; color: #cbd5e1; }
+    .mpill.ok { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.35); color: #86efac; }
+    .mpill.red { background: rgba(153, 27, 27, 0.45); border-color: #b91c1c; color: #fecaca; }
+    .mockup-stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    @media (max-width: 520px) { .mockup-stats { grid-template-columns: repeat(2, 1fr); } }
+    .mstat {
+      background: #162036;
+      border: 1px solid #263452;
+      border-radius: 10px;
+      padding: 9px 11px;
+    }
+    .mstat-lbl { font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.04em; }
+    .mstat-val { font-size: 18px; font-weight: 800; margin-top: 2px; }
+    .mockup-cells {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 6px;
+    }
+    @media (max-width: 520px) { .mockup-cells { grid-template-columns: repeat(3, 1fr); } }
+    .mcell {
+      border-radius: 8px;
+      padding: 7px 6px;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .mcell.free { background: rgba(34, 197, 94, 0.11); border: 1px solid rgba(34, 197, 94, 0.32); color: #86efac; }
+    .mcell.occ { background: rgba(239, 68, 68, 0.13); border: 1px solid rgba(239, 68, 68, 0.38); color: #fca5a5; }
+    .mcell small { display: block; font-size: 9px; opacity: 0.85; font-weight: 500; margin-top: 1px; }
   </style>
 </head>
 <body>
@@ -514,7 +632,7 @@
         </div>
         <h1>Быстрая приёмка и печать стикеров для <span>ПВЗ Ozon</span></h1>
         <p class="hero-sub">
-          Нативное Windows-приложение + расширение для браузера: мгновенная приёмка КГТ по зонам, автопечать стикеров для обычных посылок на Xprinter и встроенный мини-редактор своих наклеек.
+          Полноценное десктоп-приложение для Windows 10 / 11 (всё в одном окне, без лишних вкладок): приёмка КГТ по зонам, автопечать стикеров на Xprinter, редактор своих наклеек и встроенный мастер подключения расширения.
         </p>
 
         <div class="download-box">
@@ -540,6 +658,57 @@
             </a>
           </div>
         </div>
+
+        <!-- Desktop App Preview -->
+        <div class="mockup-wrap" aria-label="Превью интерфейса Ozon Cell Desktop">
+          <div class="mockup-titlebar">
+            <span>Ozon Cell — Windows 10 / 11</span>
+            <div class="mockup-dots"><span></span><span></span><span></span></div>
+          </div>
+          <div class="mockup-body">
+            <div class="mockup-sidebar">
+              <div class="mockup-nav active"><span>📊 Обзор и КГТ</span></div>
+              <div class="mockup-nav"><span>✏️ Стикеры</span></div>
+              <div class="mockup-nav"><span>🏷️ QR и зоны</span></div>
+              <div class="mockup-nav"><span>🧩 Расширение</span><span style="width:7px;height:7px;border-radius:50%;background:#22c55e;"></span></div>
+              <div class="mockup-nav"><span>⚙️ Настройки</span></div>
+              <div class="mockup-nav"><span>📜 Журнал и логи</span></div>
+              <div class="mockup-quit">⛔ Закрыть программу</div>
+            </div>
+            <div class="mockup-main">
+              <div class="mockup-topbar">
+                <strong style="font-size:13px;">Обзор и ячейки КГТ</strong>
+                <div class="mockup-pills">
+                  <span class="mpill ok">● IDLE</span>
+                  <span class="mpill ok">✅ Ozon: подключено</span>
+                  <span class="mpill">🖨️ Xprinter • 40×30</span>
+                  <span class="mpill red">⛔ Закрыть</span>
+                </div>
+              </div>
+              <div class="mockup-stats">
+                <div class="mstat"><div class="mstat-lbl">Свободно</div><div class="mstat-val" style="color:#22c55e;">96</div></div>
+                <div class="mstat"><div class="mstat-lbl">Занято</div><div class="mstat-val" style="color:#ef4444;">14</div></div>
+                <div class="mstat"><div class="mstat-lbl">Синхр. Ozon</div><div class="mstat-val" style="color:#22c55e;font-size:14px;padding-top:4px;">Подключено</div></div>
+                <div class="mstat"><div class="mstat-lbl">Редактор</div><div class="mstat-val" style="color:#a78bfa;font-size:14px;padding-top:4px;">203 DPI</div></div>
+              </div>
+              <div style="font-size:11px;color:#94a3b8;font-weight:700;">Зона 1 (Низ / Пол) • КГТ-1..КГТ-19</div>
+              <div class="mockup-cells">
+                <div class="mcell free">КГТ-1<small>Свободна</small></div>
+                <div class="mcell occ">КГТ-2<small>Занята</small></div>
+                <div class="mcell free">КГТ-3<small>Свободна</small></div>
+                <div class="mcell free">КГТ-4<small>Свободна</small></div>
+                <div class="mcell occ">КГТ-5<small>Занята</small></div>
+                <div class="mcell free">КГТ-6<small>Свободна</small></div>
+                <div class="mcell free">КГТ-7<small>Свободна</small></div>
+                <div class="mcell free">КГТ-8<small>Свободна</small></div>
+                <div class="mcell free">КГТ-9<small>Свободна</small></div>
+                <div class="mcell occ">КГТ-10<small>Занята</small></div>
+                <div class="mcell free">КГТ-11<small>Свободна</small></div>
+                <div class="mcell free">КГТ-12<small>Свободна</small></div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -548,39 +717,39 @@
       <div class="container">
         <div class="section-head">
           <h2>Всё для быстрой работы оператора ПВЗ</h2>
-          <p>Запускается одним кликом без консоли и фоновых скриптов — закрыли окно крестиком, и программа полностью остановлена.</p>
+          <p>Запускается одним кликом без консоли — крестик <code>✕</code> аккуратно сворачивает в трей, а для полного выхода есть кнопка <strong>«Закрыть программу»</strong>.</p>
         </div>
 
         <div class="grid-3">
           <div class="card">
+            <div class="card-icon">🖥️</div>
+            <h3>Нативное окно + HiDPI <span class="badge-new">v1.5</span></h3>
+            <p>Современное тёмное окно WebView2 с боковым меню, живыми логами и чётким текстом на ноутбуках (125%, 150%, 200%). Крестик сворачивает в системный трей.</p>
+          </div>
+          <div class="card">
             <div class="card-icon">⚡</div>
             <h3>Приёмка КГТ по зонам</h3>
-            <p>Сканируйте QR-триггер нужной зоны и коробку Ozon — программа сама выберет свободную ячейку, напечатает этикетку и привяжет отправление в Ozon Turbo-PVZ.</p>
+            <p>Сканируйте QR нужной зоны и коробку Ozon — программа выберет свободную ячейку, напечатает этикетку и привяжет отправление. Триггер-коды создаются сами.</p>
           </div>
           <div class="card">
             <div class="card-icon">🖨️</div>
             <h3>Обычные посылки (Xprinter)</h3>
-            <p>Автоматическая печать стикеров с крупным номером полки и QR-кодом прямо в момент приёмки. Работает на <code>40×30</code> и <code>58×40 мм</code> с защитой от дублей.</p>
+            <p>Автоматическая печать стикеров с крупным номером полки и QR-кодом прямо в момент приёмки. Поддержка <code>40×30</code> и <code>58×40 мм</code> с защитой от дублей.</p>
           </div>
           <div class="card">
             <div class="card-icon">✏️</div>
-            <h3>Редактор стикеров <span class="badge-new">NEW</span></h3>
-            <p>Печатайте любые собственные наклейки прямо с <code>localhost:8080/editor</code>: холст подстраивается под ваш размер стикера, текст перетаскивается мышкой.</p>
+            <h3>Редактор стикеров <span class="badge-new">v1.5</span></h3>
+            <p>Печатайте любые собственные наклейки прямо во вкладке <strong>«Стикеры»</strong> внутри окна программы: холст под выбранный размер, перетаскивание текста, рамка и копии.</p>
           </div>
           <div class="card">
-            <div class="card-icon">💾</div>
-            <h3>Настройки не пропадают <span class="badge-new">NEW</span></h3>
-            <p><code>config.json</code> и база <code>kgt.db</code> теперь хранятся в <code>%APPDATA%\OzonCell\</code>. При обновлении программы ваши зоны, принтер и сессия остаются на месте.</p>
+            <div class="card-icon">🧩</div>
+            <h3>Авто-установка в <code>%APPDATA%</code> <span class="badge-new">v1.5</span></h3>
+            <p>Расширение вшито внутрь <code>.exe</code> и само обновляется в <code>%APPDATA%\OzonCell\extension</code>. Настройки и база <code>kgt.db</code> тоже там — при обновлении ничего не теряется.</p>
           </div>
           <div class="card">
-            <div class="card-icon">🔊</div>
-            <h3>Голосовая озвучка и панель</h3>
-            <p>Офлайн-озвучка номера ячейки (Windows SAPI), наглядная карта свободных/занятых полок и печать QR-табличек зон в веб-панели.</p>
-          </div>
-          <div class="card">
-            <div class="card-icon">🔐</div>
-            <h3>Простая авторизация</h3>
-            <p>Расширение для Chrome / Яндекс.Браузера само подхватывает вашу активную сессию <code>turbo-pvz.ozon.ru</code> — пароли никуда вводить не нужно.</p>
+            <div class="card-icon">📡</div>
+            <h3>Честный статус Ozon <span class="badge-new">v1.5</span></h3>
+            <p>Программа в реальном времени показывает, открыт ли браузер с <code>turbo-pvz.ozon.ru</code> и прошла ли синхронизация API — без ложного статуса «Активна».</p>
           </div>
         </div>
       </div>
@@ -614,16 +783,16 @@
           <div class="step-card">
             <div class="step-num">3</div>
             <div class="step-body">
-              <h3>Установите расширение в браузер</h3>
-              <p>Откройте <code>chrome://extensions/</code> (работает в Chrome, Яндекс.Браузере и Edge) → включите <strong>«Режим разработчика»</strong> справа сверху → нажмите <strong>«Загрузить распакованное»</strong> → выберите папку <code>extension</code> из архива.</p>
+              <h3>Запустите <code>kgt-agent.exe</code></h3>
+              <p>Откроется тёмное десктоп-окно <strong>Ozon Cell</strong>. При запуске программа сама распакует расширение в постоянную папку <code>%APPDATA%\OzonCell\extension</code>.</p>
             </div>
           </div>
 
           <div class="step-card">
             <div class="step-num">4</div>
             <div class="step-body">
-              <h3>Запустите <code>kgt-agent.exe</code></h3>
-              <p>Откроется окно программы со статусом принтера и Ozon. Нажмите <strong>«Открыть панель и настройки»</strong> (<code>http://localhost:8080</code>) — выберите размер этикетки и можно работать!</p>
+              <h3>Один раз подключите расширение</h3>
+              <p>Во вкладке <strong>«🧩 Расширение»</strong> нажмите <strong>«Скопировать путь»</strong>, откройте <code>chrome://extensions/</code> → Режим разработчика → <strong>«Загрузить распакованное»</strong> → вставьте путь. Всё готово!</p>
             </div>
           </div>
         </div>
@@ -631,11 +800,10 @@
         <div class="callout">
           <div class="callout-icon">🔄</div>
           <div class="callout-body">
-            <h3>Как обновляться на новую версию (без потери настроек)</h3>
+            <h3>Как обновляться на новую версию (за 10 секунд)</h3>
             <p>
-              Закройте старую программу, скачайте новый ZIP-архив и замените файлы (и нажмите кнопку обновления ↻ у расширения в <code>chrome://extensions/</code>).
-              Все ваши диапазоны КГТ, выбранный принтер, формат стикеров и база ячеек хранятся отдельно в <code>%APPDATA%\OzonCell\</code> и подхватятся автоматически.
-              Если вы обновляетесь со старой версии, где <code>config.json</code> лежал рядом с exe — программа сама аккуратно перенесёт его при первом запуске.
+              Закройте старую программу, скачайте новый ZIP-архив и замените <code>kgt-agent.exe</code>.
+              Настройки, база и файлы расширения хранятся отдельно в <code>%APPDATA%\OzonCell\</code> — при запуске новой версии расширение обновится в той же папке само (в браузере достаточно один раз нажать ↻).
             </p>
           </div>
         </div>
@@ -657,17 +825,22 @@
 
           <details class="faq">
             <summary>Как поменять размер этикетки (40×30 мм ↔ 58×40 мм)?</summary>
-            <p>Откройте веб-панель <code>http://localhost:8080</code> и выберите нужный формат прямо в переключателе <strong>«📐 Этикетка»</strong> в блоке «Быстрые действия» (или в окне «Настройки и диапазоны»). Изменения применяются сразу без перезапуска.</p>
+            <p>В окне программы <strong>Ozon Cell</strong> выберите нужный формат в переключателе <strong>«📐 Этикетка»</strong> на вкладке «Обзор и КГТ» (или во вкладке «Настройки»). Изменения применяются сразу без перезапуска.</p>
           </details>
 
           <details class="faq">
             <summary>Как напечатать свой произвольный стикер с любым текстом?</summary>
-            <p>В веб-панели нажмите фиолетовую кнопку <strong>«✏️ Редактор стикера»</strong> (или перейдите на <code>http://localhost:8080/editor</code>). Холст откроется под ваш текущий размер этикетки — введите текст, при желании перетащите его мышкой, выберите количество копий и нажмите <strong>«Печать»</strong>.</p>
+            <p>Откройте вкладку <strong>«✏️ Стикеры»</strong> прямо в окне программы. Холст откроется под ваш текущий размер этикетки — введите текст, при желании перетащите его мышкой, выберите количество копий и нажмите <strong>«Печать»</strong>.</p>
+          </details>
+
+          <details class="faq">
+            <summary>Как полностью закрыть программу, если крестик сворачивает её в трей?</summary>
+            <p>Нажмите красную кнопку <strong>«⛔ Закрыть программу»</strong> в левом нижнем углу меню (или <strong>«⛔ Закрыть»</strong> в верхней панели). Также можно кликнуть правой кнопкой мыши по иконке Ozon Cell в системном трее возле часов и выбрать <strong>«Закрыть программу»</strong>.</p>
           </details>
 
           <details class="faq">
             <summary>Где хранятся мои настройки и как сделать резервную копию?</summary>
-            <p>Нажмите <code>Win + R</code>, введите <code>%APPDATA%\OzonCell</code> и нажмите Enter. В этой папке лежат <code>config.json</code> (все настройки) и <code>kgt.db</code> (история и ячейки). Полный путь также отображается внизу окна «Настройки и диапазоны».</p>
+            <p>Нажмите <code>Win + R</code>, введите <code>%APPDATA%\OzonCell</code> и нажмите Enter (или нажмите кнопку <strong>«Открыть папку данных»</strong> во вкладке «Настройки»). Там лежат <code>config.json</code>, база <code>kgt.db</code> и постоянная папка расширения <code>extension</code>.</p>
           </details>
         </div>
       </div>

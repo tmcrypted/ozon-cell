@@ -186,10 +186,13 @@ func saveConfig(path string, cfg *Config) error {
 }
 
 func main() {
+	enableDPIAwareness()
+
 	configFlag := flag.String("config", "config.json", "Путь к файлу конфигурации (по умолчанию %APPDATA%\\OzonCell\\config.json)")
 	dbFlag := flag.String("db", "kgt.db", "Путь к файлу SQLite базы данных (по умолчанию %APPDATA%\\OzonCell\\kgt.db)")
 	mockPrinter := flag.Bool("mock-printer", false, "Принудительный режим эмуляции принтера")
 	noGUI := flag.Bool("no-gui", false, "Запуск без графического окна (для отладки)")
+	classicGUI := flag.Bool("classic-gui", false, "Запуск классического окна Win32 вместо WebView2")
 	flag.Parse()
 
 	configFlagSet := false
@@ -219,6 +222,16 @@ func main() {
 		log.Printf("[Paths] Авто-миграция данных: %s", m)
 	}
 	log.Printf("[Paths] Конфиг: %s | БД: %s", resolvedConfigPath, resolvedDBPath)
+
+	extPath, extVersion, extUpdated, extErr := SyncEmbeddedExtension(dataDir)
+	if extErr != nil {
+		log.Printf("[Extension:WARN] Ошибка авто-синхронизации расширения: %v", extErr)
+	} else {
+		log.Printf("[Extension] Статическая папка расширения: %s (v%s, обновлено файлов: %d)", extPath, extVersion, extUpdated)
+		if extUpdated > 0 {
+			log.Printf("[Extension] Если расширение уже добавлено в браузер — нажмите ↻ на его карточке в chrome://extensions/")
+		}
+	}
 
 	// 1. Загрузка конфигурации
 	cfg, err := loadConfig(resolvedConfigPath)
@@ -257,8 +270,8 @@ func main() {
 	// Восстановление сохраненной авторизации из БД (при наличии)
 	savedAuth, err := db.LoadAuth()
 	if err == nil && savedAuth != nil && (savedAuth.BearerToken != "" || savedAuth.Cookies != "") {
-		_ = ozon.UpdateAuth(savedAuth)
-		log.Printf("[Main] Восстановлена сохраненная сессия Ozon из базы данных (обновлено: %v)", savedAuth.UpdatedAt)
+		ozon.RestoreAuth(savedAuth)
+		log.Printf("[Main] Восстановлена сохраненная сессия Ozon из базы данных (от: %v). Проверка синхронизации...", savedAuth.UpdatedAt.Format("02.01.2006 15:04:05"))
 
 		// Попытка фоновой синхронизации остатков
 		go func() {
@@ -285,6 +298,7 @@ func main() {
 	// 7. Инициализация и запуск локального веб-сервера
 	server := NewServerManager(cfg, db, ozon, printer, hookMgr, regularMgr)
 	server.SetConfigRuntime(resolvedConfigPath, sound, voice)
+	server.SetDesktopRuntime(dataDir, extPath, extVersion, extUpdated, logBuf)
 
 	// Запуск HTTP-сервера в отдельной горутине
 	go func() {
@@ -301,8 +315,12 @@ func main() {
 		sigChan := make(chan os.Signal, 1)
 		signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 		<-sigChan
-	} else {
+	} else if *classicGUI {
 		RunGUI(cfg, db, ozon, printer, hookMgr, server, logBuf)
+	} else {
+		RunDesktopApp(cfg, dataDir, func() {
+			RunGUI(cfg, db, ozon, printer, hookMgr, server, logBuf)
+		})
 	}
 
 	log.Printf("[Main] Завершение работы служб...")

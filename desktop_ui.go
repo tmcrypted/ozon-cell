@@ -191,10 +191,36 @@ const desktopUIHTML = `<!DOCTYPE html>
       gap: 12px;
       flex-wrap: wrap;
     }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
     .topbar-title {
       font-size: 16px;
       font-weight: 700;
       white-space: nowrap;
+    }
+    .version-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 7px;
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: #0b1220;
+      border: 1px solid var(--border-strong);
+      color: #93c5fd;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.14s, color 0.14s, background 0.14s;
+    }
+    .version-badge:hover {
+      border-color: var(--primary);
+      color: #dbeafe;
+      background: #111c33;
     }
     .topbar-pills {
       display: flex;
@@ -221,6 +247,14 @@ const desktopUIHTML = `<!DOCTYPE html>
     .pill.warn { background: var(--amber-bg); border-color: var(--amber-border); color: #fcd34d; cursor: pointer; }
     .pill.err { background: var(--red-bg); border-color: var(--red-border); color: #fca5a5; cursor: pointer; }
     .pill.ok { background: var(--green-bg); border-color: var(--green-border); color: #86efac; cursor: pointer; }
+    .pill.muted { background: var(--card); border-color: var(--border-strong); color: #cbd5e1; cursor: pointer; }
+    .pill.muted:hover { background: var(--card-hover); color: #f8fafc; }
+    .pill.checking {
+      background: rgba(59, 130, 246, 0.14);
+      border-color: rgba(96, 165, 250, 0.45);
+      color: #93c5fd;
+      cursor: pointer;
+    }
     .pill.update {
       background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(59, 130, 246, 0.28));
       border-color: rgba(52, 211, 153, 0.55);
@@ -906,9 +940,12 @@ const desktopUIHTML = `<!DOCTYPE html>
     <!-- Правая рабочая область -->
     <div class="main-col">
       <header class="topbar">
-        <div id="topbarTitle" class="topbar-title">Обзор и ячейки КГТ</div>
+        <div class="topbar-left">
+          <div id="topbarTitle" class="topbar-title">Обзор и ячейки КГТ</div>
+          <span id="topbarVersionPill" class="version-badge" title="Текущая версия Ozon Cell — нажмите для окна обновлений" onclick="openUpdateModal()">—</span>
+        </div>
         <div class="topbar-pills">
-          <span id="topUpdatePill" class="pill update" style="display:none;" onclick="openUpdateModal()">✨ Обновление</span>
+          <span id="topUpdatePill" class="pill muted" title="Нажмите, чтобы проверить обновления" onclick="openUpdateModal()">🔄 Обновления</span>
           <span id="topStatePill" class="pill idle">● IDLE</span>
           <span id="topOzonPill" class="pill warn" onclick="switchTab('extension')">⏳ Ozon: ожидание</span>
           <span id="topPrinterPill" class="pill">🖨️ —</span>
@@ -1446,6 +1483,7 @@ const desktopUIHTML = `<!DOCTYPE html>
 
       <div class="toolbar-row" style="justify-content:space-between; margin-top:2px;">
         <div class="toolbar-row">
+          <button id="btnModalCheckUpdates" class="btn btn-sm" onclick="checkForUpdates()">🔍 Проверить</button>
           <button id="btnOpenRelease" class="btn btn-sm" onclick="openReleasePage()">🌐 GitHub</button>
           <button id="btnSkipUpdate" class="btn btn-sm" onclick="skipCurrentUpdate()">Пропустить версию</button>
         </div>
@@ -2514,9 +2552,15 @@ const desktopUIHTML = `<!DOCTYPE html>
       const busy = isUpdateBusyInstalling(u.state);
       const isDismissed = dismissedUpdateVersion && dismissedUpdateVersion === latestVer;
 
-      // Sidebar & Settings version labels
+      // Sidebar, Header & Settings version labels
       const sidebarVer = document.getElementById('sidebarVersion');
       if (sidebarVer) sidebarVer.textContent = 'Версия: ' + curVer;
+
+      const headerVer = document.getElementById('topbarVersionPill');
+      if (headerVer) {
+        headerVer.textContent = curVer;
+        headerVer.title = 'Текущая версия: ' + curVer + (u.last_checked_at ? (' • проверено: ' + u.last_checked_at) : '') + ' (нажмите для обновлений)';
+      }
 
       const settingsCur = document.getElementById('settingsCurrentVersion');
       if (settingsCur) settingsCur.textContent = curVer;
@@ -2529,10 +2573,16 @@ const desktopUIHTML = `<!DOCTYPE html>
       const btnSettingsInstall = document.getElementById('btnSettingsInstallUpdate');
       const btnClearSkip = document.getElementById('btnClearSkippedUpdate');
       const btnCheck = document.getElementById('btnCheckUpdates');
+      const btnModalCheck = document.getElementById('btnModalCheckUpdates');
 
       if (btnCheck) {
         btnCheck.disabled = (u.state === 'checking' || busy);
         btnCheck.textContent = (u.state === 'checking') ? '⏳ Проверка...' : '🔍 Проверить обновления';
+      }
+      if (btnModalCheck) {
+        btnModalCheck.style.display = busy ? 'none' : '';
+        btnModalCheck.disabled = (u.state === 'checking' || busy);
+        btnModalCheck.textContent = (u.state === 'checking') ? '⏳ Проверка...' : '🔍 Проверить';
       }
 
       if (settingsBadge) {
@@ -2598,14 +2648,49 @@ const desktopUIHTML = `<!DOCTYPE html>
       const bannerInstall = document.getElementById('btnBannerInstall');
 
       if (topPill) {
-        if (hasUpdate && !u.is_skipped) {
-          topPill.style.display = '';
-          topPill.textContent = busy ? ('⏳ Обновление ' + latestVer) : ('✨ Обновление ' + latestVer);
-        } else if (busy) {
-          topPill.style.display = '';
-          topPill.textContent = '⏳ Обновление ' + latestVer;
+        const checkedHint = u.last_checked_at ? (' • проверено: ' + u.last_checked_at) : '';
+        if (busy) {
+          topPill.className = 'pill update';
+          if (u.state === 'downloading') {
+            topPill.textContent = '⬇️ Обновление ' + (u.progress_percent || 0) + '%';
+          } else if (u.state === 'verifying') {
+            topPill.textContent = '🔒 Проверка файла...';
+          } else if (u.state === 'installing') {
+            topPill.textContent = '📦 Установка...';
+          } else {
+            topPill.textContent = '🚀 Перезапуск...';
+          }
+          topPill.title = 'Выполняется обновление до ' + (latestVer || 'новой версии');
+        } else if (u.state === 'checking') {
+          topPill.className = 'pill checking';
+          topPill.textContent = '⏳ Проверка обн...';
+          topPill.title = 'Проверяем наличие новой версии на GitHub Releases...';
+        } else if (hasUpdate && !u.is_skipped) {
+          topPill.className = 'pill update';
+          topPill.textContent = '✨ Есть обновление ' + latestVer;
+          topPill.title = 'Доступна версия ' + latestVer + ' (у вас ' + curVer + ')' + checkedHint + ' — нажмите, чтобы обновиться';
+        } else if (hasUpdate && u.is_skipped) {
+          topPill.className = 'pill warn';
+          topPill.textContent = '⏭ Доступна ' + latestVer;
+          topPill.title = 'Вы пропустили версию ' + latestVer + checkedHint + ' — нажмите, чтобы открыть';
+        } else if (u.state === 'up_to_date') {
+          if (u.is_dev_build) {
+            topPill.className = 'pill muted';
+            topPill.textContent = '🛠 Dev' + (latestVer ? (' • релиз ' + latestVer) : '');
+            topPill.title = 'Локальная сборка разработки' + (latestVer ? ('. Последний релиз: ' + latestVer) : '') + checkedHint;
+          } else {
+            topPill.className = 'pill ok';
+            topPill.textContent = '✓ Актуально';
+            topPill.title = 'Обновлений нет — установлена последняя версия ' + curVer + checkedHint;
+          }
+        } else if (u.state === 'error') {
+          topPill.className = 'pill err';
+          topPill.textContent = '⚠️ Ошибка обн.';
+          topPill.title = (u.error || 'Не удалось проверить обновления') + checkedHint + ' — нажмите, чтобы повторить';
         } else {
-          topPill.style.display = 'none';
+          topPill.className = 'pill muted';
+          topPill.textContent = u.is_dev_build ? '🛠 Dev' : '🔄 Обновления';
+          topPill.title = u.is_dev_build ? 'Сборка разработки — нажмите, чтобы проверить последний релиз' : 'Нажмите, чтобы проверить наличие обновлений';
         }
       }
 
@@ -2707,7 +2792,10 @@ const desktopUIHTML = `<!DOCTYPE html>
       if (btnSkip) {
         btnSkip.style.display = (hasUpdate && !busy && !u.is_skipped) ? '' : 'none';
       }
-      if (btnClose) btnClose.disabled = busy;
+      if (btnClose) {
+        btnClose.disabled = busy;
+        btnClose.textContent = hasUpdate ? 'Позже' : 'Закрыть';
+      }
       if (btnCloseTop) btnCloseTop.disabled = busy;
 
       // Однократное поздравление после успешного автообновления
@@ -2762,7 +2850,9 @@ const desktopUIHTML = `<!DOCTYPE html>
 
     async function checkForUpdates() {
       const btn = document.getElementById('btnCheckUpdates');
+      const btnModal = document.getElementById('btnModalCheckUpdates');
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Проверка...'; }
+      if (btnModal) { btnModal.disabled = true; btnModal.textContent = '⏳ Проверка...'; }
       try {
         const res = await fetch('/api/v1/update/check', { method: 'POST' });
         const u = await res.json();

@@ -29,10 +29,13 @@ func TestDesktopUIAndLogsEndpoint(t *testing.T) {
 		t.Fatalf("GET / status = %d, want 200", recUI.Code)
 	}
 	body := recUI.Body.String()
-	for _, needle := range []string{"tab-overview", "tab-editor", "tab-labels", "tab-extension", "tab-settings", "tab-logs", "stickerCanvas", "topUpdatePill", "updateBanner", "updateModal", "cfgAutoCheckUpdates"} {
+	for _, needle := range []string{"tab-overview", "tab-editor", "tab-labels", "tab-extension", "tab-settings", "tab-logs", "stickerCanvas", "topbarVersionPill", "topUpdatePill", "updateBanner", "updateModal", "btnModalCheckUpdates", "cfgAutoCheckUpdates"} {
 		if !strings.Contains(body, needle) {
 			t.Fatalf("GET / missing expected desktop UI section: %s", needle)
 		}
+	}
+	if strings.Contains(body, `id="topUpdatePill" class="pill update" style="display:none;"`) {
+		t.Fatal("topUpdatePill must stay visible in header to show update status")
 	}
 
 	// 2. GET /api/v1/logs должен возвращать строки из буфера

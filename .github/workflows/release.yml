@@ -28,36 +28,22 @@ jobs:
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: 0
-        run: go build -ldflags="-s -w -H=windowsgui" -o kgt-agent.exe .
-
-      - name: Package OzonCell-Windows-x64.zip
-        run: |
-          rm -rf release_pkg && mkdir -p release_pkg
-          cp kgt-agent.exe README.md release_pkg/
-          cp -r extension release_pkg/
-          cd release_pkg && zip -r ../OzonCell-Windows-x64.zip .
+        run: go build -ldflags="-s -w -H=windowsgui" -o OzonCell-Windows-x64.exe .
 
       - name: Build Windows 10/11 (x86 32-bit GUI)
         env:
           GOOS: windows
           GOARCH: 386
           CGO_ENABLED: 0
-        run: go build -ldflags="-s -w -H=windowsgui" -o kgt-agent.exe .
-
-      - name: Package OzonCell-Windows-x86.zip
-        run: |
-          rm -rf release_pkg && mkdir -p release_pkg
-          cp kgt-agent.exe README.md release_pkg/
-          cp -r extension release_pkg/
-          cd release_pkg && zip -r ../OzonCell-Windows-x86.zip .
+        run: go build -ldflags="-s -w -H=windowsgui" -o OzonCell-Windows-x86.exe .
 
       - name: Upload Win10/11 artifacts
         uses: actions/upload-artifact@v4
         with:
           name: OzonCell-Windows
           path: |
-            OzonCell-Windows-x64.zip
-            OzonCell-Windows-x86.zip
+            OzonCell-Windows-x64.exe
+            OzonCell-Windows-x86.exe
 
   publish-release:
     needs: [build-win10]
@@ -73,27 +59,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/OzonCell-Windows-x64.zip
-            artifacts/OzonCell-Windows-x86.zip
+            artifacts/OzonCell-Windows-x64.exe
+            artifacts/OzonCell-Windows-x86.exe
           generate_release_notes: true
           body: |
-            ## 🚀 Что нового в Ozon Cell (Windows 10 / 11)
-            - **Полноценное десктоп-приложение (WebView2, pure Go):** тёмный интерфейс с боковым меню (Обзор и КГТ, Стикеры, QR и зоны, Расширение, Настройки, Журнал и живые логи) — без лишних вкладок браузера.
-            - **Чёткий HiDPI-рендер:** поддержка `Per-Monitor V2 DPI Awareness` для ноутбуков (125%, 150%, 200%).
-            - **Системный трей + явная кнопка выхода:** крестик `✕` сворачивает программу в трей (сканер продолжает работать), а **«⛔ Закрыть программу»** полностью завершает процесс.
-            - **Встроенное расширение в `%APPDATA%\OzonCell\extension`:** расширение вшито в `kgt-agent.exe` и обновляется само при запуске — мастер подключения с копированием пути в 1 клик.
-            - **Встроенный редактор стикеров (203 DPI):** любые надписи под ваш размер этикетки с перетаскиванием текста, рамкой и числом копий.
-            - **Честный статус синхронизации с Ozon:** разделяет живой браузер, сохранённую сессию и ошибки API.
-            - **Простая настройка зон:** триггер-коды генерируются автоматически в фоне и скрыты из интерфейса.
+            ## 🚀 Ozon Cell (Windows 10 / 11) — один файл `.exe`
+            Без архивов и без распаковки — расширение браузера вшито прямо внутрь программы и автоматически обновляется в `%APPDATA%\OzonCell\extension`.
 
-            ## Выбор архива (Windows 10 / 11)
-            - **64-bit:** `OzonCell-Windows-x64.zip`
-            - **32-bit:** `OzonCell-Windows-x86.zip`
+            ## Выбор файла
+            - **Windows 10 / 11 (64-bit):** `OzonCell-Windows-x64.exe`
+            - **Windows 10 / 11 (32-bit):** `OzonCell-Windows-x86.exe`
             - *Архивная замороженная версия для Windows 7:* [`tmcrypted/ozon-cell-win7`](https://github.com/tmcrypted/ozon-cell-win7)
 
             ## Быстрая установка
             1. Установите драйвер термопринтера **Xprinter** (режим TSPL / этикетки).
-            2. Скачайте и распакуйте ZIP-архив, затем запустите **`kgt-agent.exe`**.
+            2. Скачайте и запустите **`OzonCell-Windows-x64.exe`** (никаких архивов и лишних папок).
             3. Во вкладке **«🧩 Расширение»** нажмите **«Скопировать путь»** → откройте `chrome://extensions/` → Режим разработчика → **Загрузить распакованное** → вставьте путь (`%APPDATA%\OzonCell\extension`).
             4. Настройки, база `kgt.db` и расширение хранятся в `%APPDATA%\OzonCell\` и сохраняются при обновлениях.
 

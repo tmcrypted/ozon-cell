@@ -425,7 +425,13 @@ func RunGUI(cfg *Config, db *DBManager, ozon *OzonClient, printer *PrinterManage
 		posY = 50
 	}
 
-	title, _ := syscall.UTF16PtrFromString("Ozon Cell — Автоматизация приемки ПВЗ")
+	winTitle := "Ozon Cell — Автоматизация приемки ПВЗ"
+	headingTitle := "📦 Ozon Cell — Приемка и печать этикеток"
+	if !IsDevVersion(AppVersion) {
+		winTitle = "Ozon Cell " + AppVersion + " — Автоматизация приемки ПВЗ"
+		headingTitle = "📦 Ozon Cell " + AppVersion + " — Приемка и печать этикеток"
+	}
+	title, _ := syscall.UTF16PtrFromString(winTitle)
 	style := uint32(wsOverlapped | wsCaption | wsSysMenu | wsMinimizeBox | wsVisible)
 
 	hwnd, _, _ := procCreateWindowExW.Call(
@@ -461,7 +467,7 @@ func RunGUI(cfg *Config, db *DBManager, ozon *OzonClient, printer *PrinterManage
 	}()
 
 	// Заголовок
-	g.lblTitle = createChildControl(hInst, hwnd, "STATIC", "📦 Ozon Cell — Приемка и печать этикеток", wsChild|wsVisible|ssLeft, 0, 16, 12, 595, 28, 0)
+	g.lblTitle = createChildControl(hInst, hwnd, "STATIC", headingTitle, wsChild|wsVisible|ssLeft, 0, 16, 12, 595, 28, 0)
 	setControlFont(g.lblTitle, g.fontTitle)
 
 	// Статусные строки

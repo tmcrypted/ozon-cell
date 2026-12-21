@@ -8,7 +8,9 @@ import (
 	"image/png"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +35,7 @@ type ServerManager struct {
 	extVersion string
 	extUpdated int
 	logBuf     *guiLogBuffer
+	updater    *UpdateManager
 	cfgMu      sync.RWMutex
 	syncMu     sync.Mutex
 	isSyncing  bool
@@ -77,6 +80,83 @@ func (sm *ServerManager) SetDesktopRuntime(dataDir, extPath, extVersion string, 
 	sm.logBuf = logBuf
 }
 
+// SetUpdater привязывает менеджер автообновлений к HTTP-серверу.
+func (sm *ServerManager) SetUpdater(updater *UpdateManager) {
+	sm.cfgMu.Lock()
+	defer sm.cfgMu.Unlock()
+	sm.updater = updater
+}
+
+// PersistSkippedVersion атомарно сохраняет пропущенную версию обновления в config.json.
+func (sm *ServerManager) PersistSkippedVersion(version string) error {
+	sm.cfgMu.Lock()
+	defer sm.cfgMu.Unlock()
+	if sm.cfg == nil {
+		return nil
+	}
+	sm.cfg.SkippedVersion = strings.TrimSpace(version)
+	if sm.configPath != "" {
+		return saveConfig(sm.configPath, sm.cfg)
+	}
+	return nil
+}
+
+func isLoopbackIPOrName(host string) bool {
+	h := strings.TrimSpace(strings.ToLower(host))
+	h = strings.TrimPrefix(h, "[")
+	h = strings.TrimSuffix(h, "]")
+	if h == "localhost" || h == "127.0.0.1" || h == "::1" {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	return false
+}
+
+func isLocalRequest(r *http.Request) bool {
+	// 1. Проверяем IP источника
+	if addr := strings.TrimSpace(r.RemoteAddr); addr != "" {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			host = addr
+		}
+		if !isLoopbackIPOrName(host) {
+			return false
+		}
+	}
+
+	// 2. Защита от DNS rebinding через заголовок Host
+	if r.Host != "" {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(r.Host); err == nil {
+			host = h
+		}
+		if !isLoopbackIPOrName(host) {
+			return false
+		}
+	}
+
+	// 3. Блокируем кросс-доменные запросы с посторонних сайтов (например, evil.example или null)
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || !strings.EqualFold(u.Scheme, "http") || !isLoopbackIPOrName(u.Hostname()) {
+			return false
+		}
+	}
+	return true
+}
+
+func localOnlyWrapper(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !isLocalRequest(r) {
+			http.Error(w, "Forbidden: local UI only", http.StatusForbidden)
+			return
+		}
+		h(w, r)
+	}
+}
+
 // Start запускает HTTP-сервер
 func (sm *ServerManager) Start() error {
 	mux := http.NewServeMux()
@@ -118,6 +198,12 @@ func (sm *ServerManager) Start() error {
 	mux.HandleFunc("/api/v1/extension/open-folder", corsWrapper(sm.handleOpenExtensionFolder))
 	mux.HandleFunc("/api/v1/appdata/open-folder", corsWrapper(sm.handleOpenAppDataFolder))
 	mux.HandleFunc("/api/v1/app/quit", corsWrapper(sm.handleAppQuit))
+
+	mux.HandleFunc("/api/v1/update/status", localOnlyWrapper(sm.handleUpdateStatus))
+	mux.HandleFunc("/api/v1/update/check", localOnlyWrapper(sm.handleUpdateCheck))
+	mux.HandleFunc("/api/v1/update/install", localOnlyWrapper(sm.handleUpdateInstall))
+	mux.HandleFunc("/api/v1/update/skip", localOnlyWrapper(sm.handleUpdateSkip))
+	mux.HandleFunc("/api/v1/update/open-release", localOnlyWrapper(sm.handleUpdateOpenRelease))
 
 	mux.HandleFunc("/editor", corsWrapper(sm.handleStickerEditor))
 	mux.HandleFunc("/", corsWrapper(sm.handleDashboard))
@@ -226,7 +312,19 @@ func (sm *ServerManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 	extPath := sm.extPath
 	extVersion := sm.extVersion
 	extUpdated := sm.extUpdated
+	updater := sm.updater
 	sm.cfgMu.RUnlock()
+
+	updateStatus := UpdateStatus{
+		CurrentVersion:   AppVersion,
+		IsDevBuild:       IsDevVersion(AppVersion),
+		State:            UpdateStateIdle,
+		AutoCheckEnabled: cfgSnapshot.IsAutoCheckUpdatesEnabled(),
+		SkippedVersion:   cfgSnapshot.SkippedVersion,
+	}
+	if updater != nil {
+		updateStatus = updater.GetStatus()
+	}
 
 	labelCfg := cfgSnapshot.LabelConfig
 	if sm.printer != nil {
@@ -258,6 +356,8 @@ func (sm *ServerManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"extension_path":    extPath,
 		"extension_version": extVersion,
 		"extension_updated": extUpdated,
+		"app_version":       AppVersion,
+		"update":            updateStatus,
 		"server_time":       time.Now().Format("15:04:05"),
 	}
 
@@ -790,8 +890,20 @@ func (sm *ServerManager) handleConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rawBody, err := io.ReadAll(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": "error",
+			"error":  "Не удалось прочитать тело запроса: " + err.Error(),
+		})
+		return
+	}
+	var rawFields map[string]json.RawMessage
+	_ = json.Unmarshal(rawBody, &rawFields)
+
 	var newCfg Config
-	if err := json.NewDecoder(r.Body).Decode(&newCfg); err != nil {
+	if err := json.Unmarshal(rawBody, &newCfg); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"status": "error",
@@ -913,6 +1025,14 @@ func (sm *ServerManager) handleConfig(w http.ResponseWriter, r *http.Request) {
 	sm.cfgMu.Lock()
 	cfgPath := sm.configPath
 	portChanged := sm.cfg != nil && sm.cfg.ServerPort != newCfg.ServerPort
+	if sm.cfg != nil {
+		if _, hasAutoCheck := rawFields["auto_check_updates"]; !hasAutoCheck {
+			newCfg.AutoCheckUpdates = sm.cfg.AutoCheckUpdates
+		}
+		if _, hasSkipped := rawFields["skipped_version"]; !hasSkipped {
+			newCfg.SkippedVersion = sm.cfg.SkippedVersion
+		}
+	}
 	if cfgPath != "" {
 		if err := saveConfig(cfgPath, &newCfg); err != nil {
 			sm.cfgMu.Unlock()
@@ -927,7 +1047,12 @@ func (sm *ServerManager) handleConfig(w http.ResponseWriter, r *http.Request) {
 	*sm.cfg = newCfg
 	sound := sm.sound
 	voice := sm.voice
+	updater := sm.updater
 	sm.cfgMu.Unlock()
+
+	if updater != nil {
+		updater.UpdateConfig(newCfg.IsAutoCheckUpdatesEnabled(), newCfg.SkippedVersion)
+	}
 
 	// Горячее применение во всех сервисах
 	if sm.printer != nil {
@@ -1054,6 +1179,143 @@ func (sm *ServerManager) handleAppQuit(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(100 * time.Millisecond)
 		RequestAppExit()
 	}()
+}
+
+func (sm *ServerManager) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	sm.cfgMu.RLock()
+	updater := sm.updater
+	sm.cfgMu.RUnlock()
+	if updater == nil {
+		_ = json.NewEncoder(w).Encode(UpdateStatus{
+			CurrentVersion: AppVersion,
+			IsDevBuild:     IsDevVersion(AppVersion),
+			State:          UpdateStateIdle,
+		})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(updater.GetStatus())
+}
+
+func (sm *ServerManager) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	sm.cfgMu.RLock()
+	updater := sm.updater
+	sm.cfgMu.RUnlock()
+	if updater == nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": "error",
+			"error":  "Менеджер обновлений не инициализирован",
+		})
+		return
+	}
+	st := updater.CheckNow(true)
+	_ = json.NewEncoder(w).Encode(st)
+}
+
+func (sm *ServerManager) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	sm.cfgMu.RLock()
+	updater := sm.updater
+	sm.cfgMu.RUnlock()
+	if updater == nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": "error",
+			"error":  "Менеджер обновлений не инициализирован",
+		})
+		return
+	}
+	if err := updater.StartInstall(); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": "error",
+			"error":  err.Error(),
+		})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"status": "ok",
+		"update": updater.GetStatus(),
+	})
+}
+
+func (sm *ServerManager) handleUpdateSkip(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	sm.cfgMu.RLock()
+	updater := sm.updater
+	sm.cfgMu.RUnlock()
+	if updater == nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": "error",
+			"error":  "Менеджер обновлений не инициализирован",
+		})
+		return
+	}
+
+	var req struct {
+		Version string `json:"version"`
+		Clear   bool   `json:"clear"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	target := strings.TrimSpace(req.Version)
+	if req.Clear {
+		target = ""
+	} else if target == "" {
+		target = updater.GetStatus().LatestVersion
+	}
+
+	if err := updater.SkipVersion(target); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": "error",
+			"error":  "Не удалось сохранить пропуск версии: " + err.Error(),
+		})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"status": "ok",
+		"update": updater.GetStatus(),
+	})
+}
+
+func (sm *ServerManager) handleUpdateOpenRelease(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	sm.cfgMu.RLock()
+	updater := sm.updater
+	sm.cfgMu.RUnlock()
+	releaseURL := "https://github.com/" + defaultUpdateRepo + "/releases/latest"
+	if updater != nil {
+		releaseURL = updater.ReleaseURL()
+	}
+	OpenBrowserURL(releaseURL)
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"status": "ok",
+		"url":    releaseURL,
+	})
 }
 
 func (sm *ServerManager) handleDashboard(w http.ResponseWriter, r *http.Request) {

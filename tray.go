@@ -16,8 +16,9 @@ const (
 	wmLButtonDblClk  = 0x0203
 	wmRButtonUp      = 0x0205
 	wmContextMenu    = 0x007B
-	wmUserTray       = 0x0400 + 42
-	wmAppExitProgram = 0x8000 + 43
+	wmUserTray          = 0x0400 + 42
+	wmAppExitProgram    = 0x8000 + 43
+	ninBalloonUserClick = 0x0405
 
 	nimAdd    = 0x00000000
 	nimModify = 0x00000001
@@ -35,8 +36,9 @@ const (
 	tpmReturnCmd = 0x0100
 	swHide       = 0
 
-	idTrayOpen = 3001
-	idTrayExit = 3002
+	idTrayOpen   = 3001
+	idTrayExit   = 3002
+	idTrayUpdate = 3003
 )
 
 var (
@@ -68,13 +70,16 @@ type notifyIconDataW struct {
 }
 
 type appTray struct {
-	mainHwnd    uintptr
-	trayHwnd    uintptr
-	prevWndProc uintptr
-	hIcon       uintptr
-	exiting     int32
-	ballooned   int32
-	active      int32
+	mu                 sync.Mutex
+	mainHwnd           uintptr
+	trayHwnd           uintptr
+	prevWndProc        uintptr
+	hIcon              uintptr
+	exiting            int32
+	ballooned          int32
+	active             int32
+	updateVersion      string
+	lastNotifiedUpdate string
 }
 
 var (
@@ -85,11 +90,15 @@ var (
 )
 
 func copyUTF16(dst []uint16, s string) {
+	if len(dst) == 0 {
+		return
+	}
 	u, err := syscall.UTF16FromString(s)
 	if err != nil {
 		return
 	}
 	copy(dst, u)
+	dst[len(dst)-1] = 0
 }
 
 func (t *appTray) addIcon() {
@@ -177,6 +186,16 @@ func (t *appTray) showContextMenu() {
 	}
 	defer procDestroyMenu.Call(menu)
 
+	t.mu.Lock()
+	updateVer := t.updateVersion
+	t.mu.Unlock()
+
+	if updateVer != "" {
+		updateText, _ := syscall.UTF16PtrFromString("✨ Доступно обновление " + updateVer)
+		procAppendMenuW.Call(menu, mfString, idTrayUpdate, uintptr(unsafe.Pointer(updateText)))
+		procAppendMenuW.Call(menu, mfSeparator, 0, 0)
+	}
+
 	openText, _ := syscall.UTF16PtrFromString("Открыть Ozon Cell")
 	exitText, _ := syscall.UTF16PtrFromString("Закрыть программу")
 	procAppendMenuW.Call(menu, mfString, idTrayOpen, uintptr(unsafe.Pointer(openText)))
@@ -191,7 +210,7 @@ func (t *appTray) showContextMenu() {
 	procPostMessageW.Call(t.trayHwnd, wmNull, 0, 0)
 
 	switch cmd {
-	case idTrayOpen:
+	case idTrayUpdate, idTrayOpen:
 		t.showMainWindow()
 	case idTrayExit:
 		t.requestExit()
@@ -205,7 +224,7 @@ func trayWindowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		case wmUserTray:
 			event := uint32(lParam & 0xFFFF)
 			switch event {
-			case wmLButtonUp, wmLButtonDblClk:
+			case wmLButtonUp, wmLButtonDblClk, ninBalloonUserClick:
 				t.showMainWindow()
 			case wmRButtonUp, wmContextMenu:
 				t.showContextMenu()
@@ -303,6 +322,37 @@ func (t *appTray) cleanup() {
 	if globalTray == t {
 		globalTray = nil
 	}
+}
+
+// ShowTrayUpdateNotification запоминает доступную версию для меню трея и один раз показывает
+// системное уведомление Windows (клик открывает главное окно приложения).
+func ShowTrayUpdateNotification(version string) {
+	t := globalTray
+	if t == nil || t.trayHwnd == 0 || version == "" {
+		return
+	}
+	t.mu.Lock()
+	t.updateVersion = version
+	shouldNotify := t.lastNotifiedUpdate != version
+	if shouldNotify {
+		t.lastNotifiedUpdate = version
+	}
+	t.mu.Unlock()
+
+	if !shouldNotify {
+		return
+	}
+
+	nid := notifyIconDataW{
+		CbSize:      uint32(unsafe.Sizeof(notifyIconDataW{})),
+		HWnd:        t.trayHwnd,
+		UID:         1,
+		UFlags:      nifInfo,
+		DwInfoFlags: niifInfo,
+	}
+	copyUTF16(nid.SzInfoTitle[:], "Доступно обновление Ozon Cell "+version)
+	copyUTF16(nid.SzInfo[:], "Нажмите сюда, чтобы посмотреть изменения и обновиться в 1 клик.")
+	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 }
 
 // RequestAppExit безопасно инициирует полное завершение программы из любой горутины.

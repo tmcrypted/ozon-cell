@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
+	"time"
 
 	"kgt-agent/regular"
 )
@@ -38,6 +40,16 @@ type Config struct {
 	OzonBaseURL              string            `json:"ozon_base_url"`
 	LabelConfig              LabelConfig       `json:"label_config"`
 	RegularParcels           regular.Config    `json:"regular_parcels"`
+	AutoCheckUpdates         *bool             `json:"auto_check_updates,omitempty"`
+	SkippedVersion           string            `json:"skipped_version,omitempty"`
+}
+
+// IsAutoCheckUpdatesEnabled возвращает true, если автоматическая проверка обновлений включена (по умолчанию true).
+func (c *Config) IsAutoCheckUpdatesEnabled() bool {
+	if c == nil || c.AutoCheckUpdates == nil {
+		return true
+	}
+	return *c.AutoCheckUpdates
 }
 
 func loadConfig(path string) (*Config, error) {
@@ -45,6 +57,7 @@ func loadConfig(path string) (*Config, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			// Создаем конфигурацию по умолчанию
+			defaultAutoCheck := true
 			defaultCfg := &Config{
 				ServerPort:  8080,
 				PrinterName: "Xprinter XP-365B",
@@ -82,6 +95,7 @@ func loadConfig(path string) (*Config, error) {
 					Direction:    1,
 					Codepage:     "UTF-8",
 				},
+				AutoCheckUpdates: &defaultAutoCheck,
 			}
 			outBytes, _ := json.MarshalIndent(defaultCfg, "", "  ")
 			if dir := filepath.Dir(path); dir != "" && dir != "." {
@@ -193,7 +207,19 @@ func main() {
 	mockPrinter := flag.Bool("mock-printer", false, "Принудительный режим эмуляции принтера")
 	noGUI := flag.Bool("no-gui", false, "Запуск без графического окна (для отладки)")
 	classicGUI := flag.Bool("classic-gui", false, "Запуск классического окна Win32 вместо WebView2")
+	waitPID := flag.Int("wait-pid", 0, "PID предыдущего процесса для ожидания завершения после автообновления")
+	updatedFrom := flag.String("updated-from", "", "Предыдущая версия (передаётся после автообновления)")
+	appVersionFlag := flag.String("app-version", "", "Переопределить текущую версию (для локальной проверки обновлений)")
 	flag.Parse()
+
+	if v := strings.TrimSpace(*appVersionFlag); v != "" {
+		AppVersion = v
+	}
+
+	// После автообновления дожидаемся завершения старого процесса до захвата mutex и порта
+	if *waitPID > 0 {
+		waitForProcessExit(*waitPID, 15*time.Second)
+	}
 
 	configFlagSet := false
 	dbFlagSet := false
@@ -214,7 +240,11 @@ func main() {
 	}
 
 	logBuf := SetupGUILogging()
-	log.Printf("[Main] Запуск Ozon Cell (автоматизация приемки ПВЗ)...")
+	log.Printf("[Main] Запуск Ozon Cell %s (автоматизация приемки ПВЗ)...", AppVersion)
+	if prev := strings.TrimSpace(*updatedFrom); prev != "" {
+		log.Printf("[Main] 🎉 Программа успешно обновлена: %s -> %s", prev, AppVersion)
+	}
+	CleanupOldExecutable()
 
 	resolvedConfigPath, resolvedDBPath, dataDir, migrated := ResolveDataPaths(*configFlag, *dbFlag, configFlagSet, dbFlagSet)
 	log.Printf("[Paths] Папка данных: %s", dataDir)
@@ -295,10 +325,20 @@ func main() {
 	log.Printf("[Main] Модуль обычных товаров (Regular): активен=%t, автопечать=%t, голос=%t",
 		regularMgr.IsEnabled(), cfg.RegularParcels.AutoPrint, cfg.RegularParcels.VoiceEnabled)
 
-	// 7. Инициализация и запуск локального веб-сервера
+	// 7. Инициализация и запуск локального веб-сервера и менеджера автообновлений
 	server := NewServerManager(cfg, db, ozon, printer, hookMgr, regularMgr)
 	server.SetConfigRuntime(resolvedConfigPath, sound, voice)
 	server.SetDesktopRuntime(dataDir, extPath, extVersion, extUpdated, logBuf)
+
+	updater := NewUpdateManager(cfg, *updatedFrom, func(ver string) error {
+		return server.PersistSkippedVersion(ver)
+	})
+	updater.SetOnUpdateAvailable(func(version string) {
+		ShowTrayUpdateNotification(version)
+	})
+	server.SetUpdater(updater)
+	updater.StartBackgroundLoop()
+	defer updater.Stop()
 
 	// Запуск HTTP-сервера в отдельной горутине
 	go func() {

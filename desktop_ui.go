@@ -221,6 +221,132 @@ const desktopUIHTML = `<!DOCTYPE html>
     .pill.warn { background: var(--amber-bg); border-color: var(--amber-border); color: #fcd34d; cursor: pointer; }
     .pill.err { background: var(--red-bg); border-color: var(--red-border); color: #fca5a5; cursor: pointer; }
     .pill.ok { background: var(--green-bg); border-color: var(--green-border); color: #86efac; cursor: pointer; }
+    .pill.update {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(59, 130, 246, 0.28));
+      border-color: rgba(52, 211, 153, 0.55);
+      color: #a7f3d0;
+      cursor: pointer;
+      box-shadow: 0 0 14px rgba(16, 185, 129, 0.22);
+    }
+    .pill.update:hover {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(59, 130, 246, 0.4));
+      color: #ecfdf5;
+    }
+
+    /* Update Banner & Modal */
+    .update-banner {
+      max-width: 1240px;
+      margin: 0 auto 16px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(0, 91, 255, 0.18));
+      border: 1px solid rgba(52, 211, 153, 0.48);
+      border-radius: var(--radius);
+      padding: 13px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .update-banner strong { display: block; font-size: 14px; color: #ecfdf5; margin-bottom: 2px; }
+    .update-banner span { font-size: 12.5px; color: #cbd5e1; }
+    .update-modal-box {
+      width: 100%;
+      max-width: 560px;
+      background: var(--card);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .update-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 640px) { .update-meta-grid { grid-template-columns: repeat(2, 1fr); } }
+    .update-meta-item {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+    }
+    .update-meta-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .update-meta-val { font-size: 13px; font-weight: 700; color: #f8fafc; margin-top: 2px; }
+    .update-meta-val.green { color: #86efac; }
+    .release-notes-box {
+      background: #09101f;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      max-height: 220px;
+      overflow-y: auto;
+      font-size: 13px;
+      line-height: 1.55;
+      color: #dbeafe;
+    }
+    .release-notes-box h4 {
+      font-size: 13px;
+      color: #93c5fd;
+      margin: 8px 0 4px;
+    }
+    .release-notes-box h4:first-child { margin-top: 0; }
+    .release-notes-box ul { padding-left: 18px; margin: 4px 0; }
+    .release-notes-box li { margin-bottom: 3px; color: #e2e8f0; }
+    .release-notes-box p { margin: 4px 0; color: #cbd5e1; }
+    .progress-wrap {
+      background: #0b1220;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 11px 13px;
+    }
+    .progress-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      color: #e2e8f0;
+    }
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: #1e293b;
+      overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #10b981, #3b82f6);
+      transition: width 0.18s ease;
+    }
+    .update-error-box {
+      background: var(--red-bg);
+      border: 1px solid var(--red-border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      color: #fecaca;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    .update-note {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .btn-success {
+      background: #059669;
+      border-color: #10b981;
+      color: #fff;
+    }
+    .btn-success:hover { background: #047857; }
 
     .workspace {
       flex: 1;
@@ -718,7 +844,7 @@ const desktopUIHTML = `<!DOCTYPE html>
     /* Print */
     @media print {
       body, html { overflow: visible !important; height: auto !important; background: #fff !important; color: #000 !important; }
-      .sidebar, .topbar, .toast-wrap, .modal-backdrop, .no-print { display: none !important; }
+      .sidebar, .topbar, .toast-wrap, .modal-backdrop, .update-banner, .no-print { display: none !important; }
       .app-shell { display: block !important; width: 100% !important; height: auto !important; }
       .workspace { overflow: visible !important; padding: 0 !important; }
       .tab-pane { display: none !important; }
@@ -771,6 +897,7 @@ const desktopUIHTML = `<!DOCTYPE html>
       <div class="sidebar-footer">
         <span id="sidebarPrinter">Принтер: —</span>
         <span id="sidebarFormat">Этикетка: —</span>
+        <span id="sidebarVersion">Версия: —</span>
         <span style="font-size:10.5px; color:#64748b; margin-top:2px;">Крестик ✕ сворачивает в трей</span>
         <button class="btn btn-danger btn-sm" style="width:100%; margin-top:6px;" onclick="quitApp()">⛔ Закрыть программу</button>
       </div>
@@ -781,6 +908,7 @@ const desktopUIHTML = `<!DOCTYPE html>
       <header class="topbar">
         <div id="topbarTitle" class="topbar-title">Обзор и ячейки КГТ</div>
         <div class="topbar-pills">
+          <span id="topUpdatePill" class="pill update" style="display:none;" onclick="openUpdateModal()">✨ Обновление</span>
           <span id="topStatePill" class="pill idle">● IDLE</span>
           <span id="topOzonPill" class="pill warn" onclick="switchTab('extension')">⏳ Ozon: ожидание</span>
           <span id="topPrinterPill" class="pill">🖨️ —</span>
@@ -789,6 +917,19 @@ const desktopUIHTML = `<!DOCTYPE html>
       </header>
 
       <main class="workspace">
+        <!-- Баннер доступного обновления (отображается поверх любой вкладки) -->
+        <div id="updateBanner" class="update-banner no-print" style="display:none;">
+          <div>
+            <strong id="updateBannerTitle">✨ Доступна новая версия Ozon Cell</strong>
+            <span id="updateBannerDesc">Нажмите «Обновить сейчас», чтобы автоматически скачать и установить обновление. Настройки и база сохранятся.</span>
+          </div>
+          <div class="toolbar-row">
+            <button id="btnBannerInstall" class="btn btn-success btn-sm" onclick="startUpdateFromBanner()">⬇️ Обновить сейчас</button>
+            <button class="btn btn-sm" onclick="openUpdateModal()">Что нового</button>
+            <button class="btn btn-sm" onclick="dismissUpdateBanner()">Позже</button>
+          </div>
+        </div>
+
         <!-- ВКЛАДКА 1: ОБЗОР И КГТ -->
         <section id="tab-overview" class="tab-pane active">
           <div id="onboardBanner" class="onboard-banner" style="display:none;">
@@ -1155,6 +1296,32 @@ const desktopUIHTML = `<!DOCTYPE html>
 
           <div class="card">
             <div class="card-header" style="margin-bottom:10px;">
+              <div>
+                <div class="card-title">🔄 Обновления программы</div>
+                <div class="card-subtitle">Бесплатное обновление напрямую из GitHub Releases с проверкой контрольной суммы SHA-256.</div>
+              </div>
+              <span id="settingsUpdateBadge" class="pill">Версия: —</span>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              <div style="display:flex; flex-wrap:wrap; gap:16px; font-size:12.5px; color:var(--muted);">
+                <div>Текущая версия: <code id="settingsCurrentVersion">—</code></div>
+                <div>Последняя проверка: <span id="settingsLastChecked" style="color:#e2e8f0;">ещё не выполнялась</span></div>
+              </div>
+              <label class="checkbox-row">
+                <input id="cfgAutoCheckUpdates" type="checkbox" checked>
+                <span>Автоматически проверять обновления при запуске и в фоне (раз в 6 часов)</span>
+              </label>
+              <div class="toolbar-row">
+                <button id="btnCheckUpdates" class="btn btn-sm" onclick="checkForUpdates()">🔍 Проверить обновления</button>
+                <button id="btnSettingsInstallUpdate" class="btn btn-success btn-sm" style="display:none;" onclick="openUpdateModal()">⬇️ Установить обновление</button>
+                <button id="btnClearSkippedUpdate" class="btn btn-sm" style="display:none;" onclick="clearSkippedUpdate()">Вернуть напоминание</button>
+              </div>
+              <div id="settingsUpdateMsg" style="font-size:12.5px; color:var(--muted);"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header" style="margin-bottom:10px;">
               <div class="card-title">💾 Файлы данных (сохраняются при обновлениях)</div>
               <button class="btn btn-sm" onclick="openAppDataFolder()">📂 Открыть папку данных</button>
             </div>
@@ -1229,6 +1396,67 @@ const desktopUIHTML = `<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- Модальное окно обновления программы -->
+  <div id="updateModal" class="modal-backdrop" onclick="if(event.target===this) onUpdateBackdropClick()">
+    <div class="update-modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+        <h3 id="updateModalTitle" style="font-size:17px;">✨ Обновление Ozon Cell</h3>
+        <button id="btnCloseUpdateModalTop" class="btn btn-sm" onclick="closeUpdateModal()">✕</button>
+      </div>
+
+      <div class="update-meta-grid">
+        <div class="update-meta-item">
+          <div class="update-meta-label">Текущая</div>
+          <div id="updMetaCurrent" class="update-meta-val">—</div>
+        </div>
+        <div class="update-meta-item">
+          <div class="update-meta-label">Новая</div>
+          <div id="updMetaLatest" class="update-meta-val green">—</div>
+        </div>
+        <div class="update-meta-item">
+          <div class="update-meta-label">Размер</div>
+          <div id="updMetaSize" class="update-meta-val">—</div>
+        </div>
+        <div class="update-meta-item">
+          <div class="update-meta-label">Дата выхода</div>
+          <div id="updMetaDate" class="update-meta-val">—</div>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px;">Что нового</div>
+        <div id="updateNotes" class="release-notes-box">Загрузка списка изменений...</div>
+      </div>
+
+      <div id="updateProgressWrap" class="progress-wrap" style="display:none;">
+        <div class="progress-head">
+          <span id="updateProgressLabel">Подготовка...</span>
+          <span id="updateProgressNumbers">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="updateProgressBar" class="progress-bar"></div>
+        </div>
+      </div>
+
+      <div id="updateErrorBox" class="update-error-box" style="display:none;"></div>
+
+      <div id="updateSelfWarn" class="update-note">
+        💾 Все настройки, база ячеек и расширение браузера в <code>%APPDATA%\OzonCell\</code> полностью сохранятся.
+      </div>
+
+      <div class="toolbar-row" style="justify-content:space-between; margin-top:2px;">
+        <div class="toolbar-row">
+          <button id="btnOpenRelease" class="btn btn-sm" onclick="openReleasePage()">🌐 GitHub</button>
+          <button id="btnSkipUpdate" class="btn btn-sm" onclick="skipCurrentUpdate()">Пропустить версию</button>
+        </div>
+        <div class="toolbar-row">
+          <button id="btnCloseUpdateModal" class="btn btn-sm" onclick="closeUpdateModal()">Позже</button>
+          <button id="btnInstallUpdate" class="btn btn-success btn-sm" onclick="installUpdate()">⬇️ Скачать и установить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Тост-уведомления -->
   <div id="toastWrap" class="toast-wrap"></div>
 
@@ -1253,6 +1481,11 @@ const desktopUIHTML = `<!DOCTYPE html>
     let largeRangeItems = [];
     let editorRanges = [];
     let loadedExitTriggerCodes = [];
+    let lastUpdateState = null;
+    let dismissedUpdateVersion = '';
+    let justUpdatedToastShown = false;
+    let loadedSkippedVersion = '';
+    let updatePollTimer = null;
 
     let collapsedGroups = new Set();
     try {
@@ -1482,6 +1715,11 @@ const desktopUIHTML = `<!DOCTYPE html>
         }
         if (data.config_path) {
           document.getElementById('cfgFilePath').textContent = data.config_path;
+        }
+        if (data.update) {
+          renderUpdateUI(data.update, data.extension_updated || 0);
+        } else if (data.app_version) {
+          renderUpdateUI({ current_version: data.app_version, state: 'idle' }, data.extension_updated || 0);
         }
 
         // Обновляем сетку ячеек только если данные изменились
@@ -2024,6 +2262,8 @@ const desktopUIHTML = `<!DOCTYPE html>
         document.getElementById('cfgVoiceRate').value = c.voice_rate || 5;
         document.getElementById('cfgServerPort').value = c.server_port || 8080;
         loadedExitTriggerCodes = Array.isArray(c.exit_trigger_codes) ? c.exit_trigger_codes.slice() : [];
+        loadedSkippedVersion = c.skipped_version || '';
+        document.getElementById('cfgAutoCheckUpdates').checked = (c.auto_check_updates !== false);
         document.getElementById('cfgOzonURL').value = c.ozon_base_url || 'https://turbo-pvz.ozon.ru';
 
         editorRanges = (c.cell_ranges || []).map(r => ({
@@ -2149,6 +2389,8 @@ const desktopUIHTML = `<!DOCTYPE html>
         voice_enabled: document.getElementById('cfgVoiceEnabled').checked,
         voice_rate: parseInt(document.getElementById('cfgVoiceRate').value, 10) || 5,
         ozon_base_url: document.getElementById('cfgOzonURL').value.trim() || 'https://turbo-pvz.ozon.ru',
+        auto_check_updates: document.getElementById('cfgAutoCheckUpdates').checked,
+        skipped_version: loadedSkippedVersion,
         label_config: {
           width_mm: labelW, height_mm: labelH, gap_mm: labelGap,
           direction: isNaN(labelDir) ? 1 : labelDir, codepage: labelCp
@@ -2185,6 +2427,426 @@ const desktopUIHTML = `<!DOCTYPE html>
         showToast('❌ ' + e.message, 'err');
       } finally {
         btn.disabled = false;
+      }
+    }
+
+    // ---------- AUTO-UPDATE UI ----------
+    function formatBytes(bytes) {
+      const n = Number(bytes) || 0;
+      if (n <= 0) return '—';
+      if (n < 1024) return n + ' Б';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' КБ';
+      return (n / (1024 * 1024)).toFixed(1) + ' МБ';
+    }
+
+    function formatShortDate(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return String(iso);
+      return d.toLocaleDateString('ru-RU');
+    }
+
+    function formatReleaseNotes(text) {
+      const raw = String(text || '').trim();
+      if (!raw) {
+        return '<p style="color:var(--muted);">Список изменений для этого релиза не указан.</p>';
+      }
+      const lines = raw.split(/\r?\n/);
+      let html = '';
+      let inList = false;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) {
+          if (inList) { html += '</ul>'; inList = false; }
+          continue;
+        }
+        if (/^#{1,4}\s+/.test(line)) {
+          if (inList) { html += '</ul>'; inList = false; }
+          html += '<h4>' + escapeHtml(line.replace(/^#{1,4}\s+/, '')) + '</h4>';
+        } else if (/^[-*•]\s+/.test(line)) {
+          if (!inList) { html += '<ul>'; inList = true; }
+          html += '<li>' + escapeHtml(line.replace(/^[-*•]\s+/, '')) + '</li>';
+        } else {
+          if (inList) { html += '</ul>'; inList = false; }
+          html += '<p>' + escapeHtml(line) + '</p>';
+        }
+      }
+      if (inList) html += '</ul>';
+      return html;
+    }
+
+    function isUpdateActivePhase(state) {
+      return state === 'checking' || state === 'downloading' || state === 'verifying' || state === 'installing' || state === 'restarting';
+    }
+
+    function isUpdateBusyInstalling(state) {
+      return state === 'downloading' || state === 'verifying' || state === 'installing' || state === 'restarting';
+    }
+
+    function scheduleUpdatePolling(state) {
+      const active = isUpdateActivePhase(state);
+      if (active && !updatePollTimer) {
+        updatePollTimer = setInterval(pollUpdateStatusFast, 350);
+      } else if (!active && updatePollTimer) {
+        clearInterval(updatePollTimer);
+        updatePollTimer = null;
+      }
+    }
+
+    async function pollUpdateStatusFast() {
+      try {
+        const res = await fetch('/api/v1/update/status');
+        if (!res.ok) return;
+        const u = await res.json();
+        renderUpdateUI(u, (lastStatus && lastStatus.extension_updated) || 0);
+      } catch (e) {
+        // Во время перезапуска старый сервер на пару секунд закрывается — это ожидаемо
+      }
+    }
+
+    function renderUpdateUI(u, extUpdated) {
+      if (!u) return;
+      lastUpdateState = u;
+
+      const curVer = u.current_version || 'dev';
+      const latestVer = u.latest_version || '';
+      const hasUpdate = !!u.update_available && !!latestVer;
+      const busy = isUpdateBusyInstalling(u.state);
+      const isDismissed = dismissedUpdateVersion && dismissedUpdateVersion === latestVer;
+
+      // Sidebar & Settings version labels
+      const sidebarVer = document.getElementById('sidebarVersion');
+      if (sidebarVer) sidebarVer.textContent = 'Версия: ' + curVer;
+
+      const settingsCur = document.getElementById('settingsCurrentVersion');
+      if (settingsCur) settingsCur.textContent = curVer;
+
+      const settingsChecked = document.getElementById('settingsLastChecked');
+      if (settingsChecked) settingsChecked.textContent = u.last_checked_at || 'ещё не выполнялась';
+
+      const settingsBadge = document.getElementById('settingsUpdateBadge');
+      const settingsMsg = document.getElementById('settingsUpdateMsg');
+      const btnSettingsInstall = document.getElementById('btnSettingsInstallUpdate');
+      const btnClearSkip = document.getElementById('btnClearSkippedUpdate');
+      const btnCheck = document.getElementById('btnCheckUpdates');
+
+      if (btnCheck) {
+        btnCheck.disabled = (u.state === 'checking' || busy);
+        btnCheck.textContent = (u.state === 'checking') ? '⏳ Проверка...' : '🔍 Проверить обновления';
+      }
+
+      if (settingsBadge) {
+        settingsBadge.className = 'pill';
+        if (hasUpdate) {
+          settingsBadge.className = 'pill update';
+          settingsBadge.textContent = 'Доступна ' + latestVer;
+        } else if (u.state === 'up_to_date') {
+          settingsBadge.className = 'pill ok';
+          settingsBadge.textContent = u.is_dev_build ? ('Dev • релиз ' + latestVer) : 'Актуальная';
+        } else if (u.state === 'error') {
+          settingsBadge.className = 'pill err';
+          settingsBadge.textContent = 'Ошибка проверки';
+        } else {
+          settingsBadge.textContent = 'Версия: ' + curVer;
+        }
+      }
+
+      if (settingsMsg) {
+        settingsMsg.style.color = 'var(--muted)';
+        if (u.state === 'checking') {
+          settingsMsg.textContent = '⏳ Проверяем наличие новых релизов на GitHub...';
+        } else if (u.state === 'error' && u.error) {
+          settingsMsg.style.color = '#fca5a5';
+          settingsMsg.textContent = '❌ ' + u.error;
+        } else if (hasUpdate && u.is_skipped) {
+          settingsMsg.style.color = '#fcd34d';
+          settingsMsg.textContent = 'Доступна версия ' + latestVer + ' (ранее пропущена). Вы можете установить её в любой момент.';
+        } else if (hasUpdate) {
+          settingsMsg.style.color = '#86efac';
+          settingsMsg.textContent = '✨ Доступна новая версия ' + latestVer + (u.asset_size ? ' (' + formatBytes(u.asset_size) + ')' : '') + '.';
+        } else if (u.state === 'up_to_date') {
+          if (u.is_dev_build) {
+            settingsMsg.textContent = 'Сборка разработки (dev). Последний опубликованный релиз: ' + (latestVer || '—') + '.';
+          } else {
+            settingsMsg.style.color = '#86efac';
+            settingsMsg.textContent = '✅ У вас установлена последняя версия Ozon Cell.';
+          }
+        } else {
+          settingsMsg.textContent = '';
+        }
+      }
+
+      if (btnSettingsInstall) {
+        btnSettingsInstall.style.display = hasUpdate ? '' : 'none';
+        if (hasUpdate) btnSettingsInstall.textContent = '⬇️ Обновить до ' + latestVer;
+      }
+
+      if (btnClearSkip) {
+        btnClearSkip.style.display = u.skipped_version ? '' : 'none';
+        if (u.skipped_version) btnClearSkip.textContent = 'Вернуть напоминание (' + u.skipped_version + ')';
+      }
+
+      if (u.skipped_version !== undefined) {
+        loadedSkippedVersion = u.skipped_version || '';
+      }
+
+      // Topbar pill & workspace banner
+      const topPill = document.getElementById('topUpdatePill');
+      const banner = document.getElementById('updateBanner');
+      const bannerTitle = document.getElementById('updateBannerTitle');
+      const bannerDesc = document.getElementById('updateBannerDesc');
+      const bannerInstall = document.getElementById('btnBannerInstall');
+
+      if (topPill) {
+        if (hasUpdate && !u.is_skipped) {
+          topPill.style.display = '';
+          topPill.textContent = busy ? ('⏳ Обновление ' + latestVer) : ('✨ Обновление ' + latestVer);
+        } else if (busy) {
+          topPill.style.display = '';
+          topPill.textContent = '⏳ Обновление ' + latestVer;
+        } else {
+          topPill.style.display = 'none';
+        }
+      }
+
+      if (banner) {
+        const showBanner = hasUpdate && !u.is_skipped && !isDismissed;
+        banner.style.display = showBanner ? 'flex' : 'none';
+        if (showBanner) {
+          bannerTitle.textContent = '✨ Доступна новая версия Ozon Cell ' + latestVer;
+          const sizePart = u.asset_size ? (' • ' + formatBytes(u.asset_size)) : '';
+          bannerDesc.textContent = 'У вас ' + curVer + ' → новая ' + latestVer + sizePart + '. Настройки, база и расширение сохранятся.';
+          if (bannerInstall) {
+            bannerInstall.disabled = busy || !u.can_self_update;
+            bannerInstall.style.display = u.can_self_update ? '' : 'none';
+            bannerInstall.textContent = busy ? '⏳ Установка...' : '⬇️ Обновить сейчас';
+          }
+        }
+      }
+
+      // Modal elements
+      const modalTitle = document.getElementById('updateModalTitle');
+      if (modalTitle) {
+        modalTitle.textContent = hasUpdate ? ('✨ Обновление до ' + latestVer) : '🔄 Обновление Ozon Cell';
+      }
+      const elCur = document.getElementById('updMetaCurrent');
+      const elLat = document.getElementById('updMetaLatest');
+      const elSize = document.getElementById('updMetaSize');
+      const elDate = document.getElementById('updMetaDate');
+      if (elCur) elCur.textContent = curVer;
+      if (elLat) elLat.textContent = latestVer || '—';
+      if (elSize) elSize.textContent = formatBytes(u.asset_size);
+      if (elDate) elDate.textContent = formatShortDate(u.published_at);
+
+      const notesEl = document.getElementById('updateNotes');
+      if (notesEl) notesEl.innerHTML = formatReleaseNotes(u.release_notes);
+
+      const progWrap = document.getElementById('updateProgressWrap');
+      const progLabel = document.getElementById('updateProgressLabel');
+      const progNums = document.getElementById('updateProgressNumbers');
+      const progBar = document.getElementById('updateProgressBar');
+
+      if (progWrap && progLabel && progNums && progBar) {
+        if (busy) {
+          progWrap.style.display = '';
+          if (u.state === 'downloading') {
+            const pct = Math.max(0, Math.min(100, u.progress_percent || 0));
+            progLabel.textContent = '⬇️ Скачивание обновления...';
+            progNums.textContent = pct + '%' + (u.total_bytes ? (' • ' + formatBytes(u.downloaded_bytes) + ' / ' + formatBytes(u.total_bytes)) : '');
+            progBar.style.width = pct + '%';
+          } else if (u.state === 'verifying') {
+            progLabel.textContent = '🔒 Проверка целостности (PE + SHA-256)...';
+            progNums.textContent = '100%';
+            progBar.style.width = '100%';
+          } else if (u.state === 'installing') {
+            progLabel.textContent = '📦 Замена файла программы...';
+            progNums.textContent = '100%';
+            progBar.style.width = '100%';
+          } else if (u.state === 'restarting') {
+            progLabel.textContent = '🚀 Перезапуск Ozon Cell... окно закроется и откроется заново';
+            progNums.textContent = 'Готово';
+            progBar.style.width = '100%';
+          }
+        } else {
+          progWrap.style.display = 'none';
+          progBar.style.width = '0%';
+        }
+      }
+
+      const errBox = document.getElementById('updateErrorBox');
+      if (errBox) {
+        if (u.state === 'error' && u.error) {
+          errBox.style.display = '';
+          errBox.textContent = '❌ ' + u.error;
+        } else {
+          errBox.style.display = 'none';
+          errBox.textContent = '';
+        }
+      }
+
+      const selfWarn = document.getElementById('updateSelfWarn');
+      if (selfWarn) {
+        if (hasUpdate && !u.can_self_update && u.self_update_reason) {
+          selfWarn.style.color = '#fcd34d';
+          selfWarn.textContent = '⚠️ ' + u.self_update_reason;
+        } else {
+          selfWarn.style.color = 'var(--muted)';
+          selfWarn.innerHTML = '💾 Все настройки, база ячеек и расширение браузера в <code>%APPDATA%\\OzonCell\\</code> полностью сохранятся.';
+        }
+      }
+
+      const btnInstall = document.getElementById('btnInstallUpdate');
+      const btnSkip = document.getElementById('btnSkipUpdate');
+      const btnClose = document.getElementById('btnCloseUpdateModal');
+      const btnCloseTop = document.getElementById('btnCloseUpdateModalTop');
+      if (btnInstall) {
+        btnInstall.style.display = (hasUpdate && u.can_self_update) ? '' : 'none';
+        btnInstall.disabled = busy;
+        btnInstall.textContent = busy ? '⏳ Установка...' : '⬇️ Скачать и установить';
+      }
+      if (btnSkip) {
+        btnSkip.style.display = (hasUpdate && !busy && !u.is_skipped) ? '' : 'none';
+      }
+      if (btnClose) btnClose.disabled = busy;
+      if (btnCloseTop) btnCloseTop.disabled = busy;
+
+      // Однократное поздравление после успешного автообновления
+      if (!justUpdatedToastShown && u.just_updated_from) {
+        justUpdatedToastShown = true;
+        showToast('🎉 Ozon Cell успешно обновлён: ' + u.just_updated_from + ' → ' + curVer, 'ok');
+        if (extUpdated > 0) {
+          setTimeout(() => {
+            showToast('🧩 Расширение браузера обновлено — нажмите ↻ на карточке в chrome://extensions/', 'ok');
+          }, 1200);
+        }
+      }
+
+      scheduleUpdatePolling(u.state);
+    }
+
+    function startUpdateFromBanner() {
+      const modal = document.getElementById('updateModal');
+      modal.classList.add('open');
+      installUpdate();
+    }
+
+    async function openUpdateModal() {
+      const modal = document.getElementById('updateModal');
+      modal.classList.add('open');
+      try {
+        const res = await fetch('/api/v1/update/status');
+        if (res.ok) {
+          const u = await res.json();
+          renderUpdateUI(u, (lastStatus && lastStatus.extension_updated) || 0);
+        }
+      } catch (e) {}
+    }
+
+    function closeUpdateModal() {
+      if (lastUpdateState && isUpdateBusyInstalling(lastUpdateState.state)) return;
+      document.getElementById('updateModal').classList.remove('open');
+    }
+
+    function onUpdateBackdropClick() {
+      if (lastUpdateState && isUpdateBusyInstalling(lastUpdateState.state)) return;
+      closeUpdateModal();
+    }
+
+    function dismissUpdateBanner() {
+      if (lastUpdateState && lastUpdateState.latest_version) {
+        dismissedUpdateVersion = lastUpdateState.latest_version;
+      }
+      const banner = document.getElementById('updateBanner');
+      if (banner) banner.style.display = 'none';
+    }
+
+    async function checkForUpdates() {
+      const btn = document.getElementById('btnCheckUpdates');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Проверка...'; }
+      try {
+        const res = await fetch('/api/v1/update/check', { method: 'POST' });
+        const u = await res.json();
+        renderUpdateUI(u, (lastStatus && lastStatus.extension_updated) || 0);
+        if (u.update_available) {
+          dismissedUpdateVersion = '';
+          renderUpdateUI(u, (lastStatus && lastStatus.extension_updated) || 0);
+          showToast('✨ Найдена новая версия ' + u.latest_version + '!', 'ok');
+        } else if (u.state === 'up_to_date') {
+          showToast(u.is_dev_build ? ('Режим dev • последний релиз ' + (u.latest_version || '—')) : '✅ У вас установлена последняя версия', 'ok');
+        } else if (u.error) {
+          showToast('❌ ' + u.error, 'err');
+        }
+      } catch (e) {
+        showToast('❌ Ошибка проверки обновлений: ' + e.message, 'err');
+      }
+    }
+
+    async function installUpdate() {
+      if (!lastUpdateState || !lastUpdateState.update_available) return;
+      if (!lastUpdateState.can_self_update) {
+        showToast('⚠️ ' + (lastUpdateState.self_update_reason || 'Автоустановка недоступна — откройте GitHub'), 'err');
+        return;
+      }
+      try {
+        const res = await fetch('/api/v1/update/install', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast('❌ ' + (data.error || 'Не удалось начать обновление'), 'err');
+          return;
+        }
+        if (data.update) renderUpdateUI(data.update, (lastStatus && lastStatus.extension_updated) || 0);
+        scheduleUpdatePolling('downloading');
+      } catch (e) {
+        showToast('❌ Ошибка запуска обновления: ' + e.message, 'err');
+      }
+    }
+
+    async function skipCurrentUpdate() {
+      if (!lastUpdateState || !lastUpdateState.latest_version) return;
+      try {
+        const res = await fetch('/api/v1/update/skip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version: lastUpdateState.latest_version })
+        });
+        const data = await res.json();
+        if (res.ok && data.update) {
+          renderUpdateUI(data.update, (lastStatus && lastStatus.extension_updated) || 0);
+          closeUpdateModal();
+          showToast('Версия ' + data.update.skipped_version + ' пропущена', 'ok');
+        } else {
+          showToast('❌ ' + (data.error || 'Ошибка'), 'err');
+        }
+      } catch (e) {
+        showToast('❌ ' + e.message, 'err');
+      }
+    }
+
+    async function clearSkippedUpdate() {
+      try {
+        const res = await fetch('/api/v1/update/skip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clear: true })
+        });
+        const data = await res.json();
+        if (res.ok && data.update) {
+          dismissedUpdateVersion = '';
+          renderUpdateUI(data.update, (lastStatus && lastStatus.extension_updated) || 0);
+          showToast('Напоминание об обновлении включено', 'ok');
+        }
+      } catch (e) {
+        showToast('❌ ' + e.message, 'err');
+      }
+    }
+
+    async function openReleasePage() {
+      try {
+        const res = await fetch('/api/v1/update/open-release', { method: 'POST' });
+        if (res.ok) showToast('🌐 Страница релиза открыта в браузере', 'ok');
+        else showToast('❌ Не удалось открыть страницу релиза', 'err');
+      } catch (e) {
+        showToast('❌ ' + e.message, 'err');
       }
     }
 

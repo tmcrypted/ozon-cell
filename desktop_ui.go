@@ -255,12 +255,16 @@ const desktopUIHTML = `<!DOCTYPE html>
       color: #93c5fd;
       cursor: pointer;
     }
+    @keyframes updatePulse {
+      0%, 100% { box-shadow: 0 0 10px rgba(16, 185, 129, 0.25); border-color: rgba(52, 211, 153, 0.55); }
+      50% { box-shadow: 0 0 18px rgba(16, 185, 129, 0.6); border-color: rgba(110, 231, 183, 0.95); }
+    }
     .pill.update {
       background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(59, 130, 246, 0.28));
       border-color: rgba(52, 211, 153, 0.55);
       color: #a7f3d0;
       cursor: pointer;
-      box-shadow: 0 0 14px rgba(16, 185, 129, 0.22);
+      animation: updatePulse 2.2s ease-in-out infinite;
     }
     .pill.update:hover {
       background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(59, 130, 246, 0.4));
@@ -1335,7 +1339,7 @@ const desktopUIHTML = `<!DOCTYPE html>
             <div class="card-header" style="margin-bottom:10px;">
               <div>
                 <div class="card-title">🔄 Обновления программы</div>
-                <div class="card-subtitle">Бесплатное обновление напрямую из GitHub Releases с проверкой контрольной суммы SHA-256.</div>
+                <div class="card-subtitle">Проверка новых версий на GitHub Releases. Программа сама не обновляется — только предлагает обновиться в 1 клик (с проверкой SHA-256).</div>
               </div>
               <span id="settingsUpdateBadge" class="pill">Версия: —</span>
             </div>
@@ -1521,6 +1525,8 @@ const desktopUIHTML = `<!DOCTYPE html>
     let loadedExitTriggerCodes = [];
     let lastUpdateState = null;
     let dismissedUpdateVersion = '';
+    let bannerSnoozeUntil = 0;
+    let autoPromptedVersion = '';
     let justUpdatedToastShown = false;
     let loadedSkippedVersion = '';
     let updatePollTimer = null;
@@ -2550,7 +2556,7 @@ const desktopUIHTML = `<!DOCTYPE html>
       const latestVer = u.latest_version || '';
       const hasUpdate = !!u.update_available && !!latestVer;
       const busy = isUpdateBusyInstalling(u.state);
-      const isDismissed = dismissedUpdateVersion && dismissedUpdateVersion === latestVer;
+      const isDismissed = dismissedUpdateVersion && dismissedUpdateVersion === latestVer && Date.now() < bannerSnoozeUntil;
 
       // Sidebar, Header & Settings version labels
       const sidebarVer = document.getElementById('sidebarVersion');
@@ -2776,7 +2782,7 @@ const desktopUIHTML = `<!DOCTYPE html>
           selfWarn.textContent = '⚠️ ' + u.self_update_reason;
         } else {
           selfWarn.style.color = 'var(--muted)';
-          selfWarn.innerHTML = '💾 Все настройки, база ячеек и расширение браузера в <code>%APPDATA%\\OzonCell\\</code> полностью сохранятся.';
+          selfWarn.innerHTML = '💾 Программа не обновляется без вашего согласия. После нажатия кнопки настройки, база и расширение в <code>%APPDATA%\\OzonCell\\</code> сохранятся.';
         }
       }
 
@@ -2798,7 +2804,7 @@ const desktopUIHTML = `<!DOCTYPE html>
       }
       if (btnCloseTop) btnCloseTop.disabled = busy;
 
-      // Однократное поздравление после успешного автообновления
+      // Однократное поздравление после успешного обновления
       if (!justUpdatedToastShown && u.just_updated_from) {
         justUpdatedToastShown = true;
         showToast('🎉 Ozon Cell успешно обновлён: ' + u.just_updated_from + ' → ' + curVer, 'ok');
@@ -2806,6 +2812,20 @@ const desktopUIHTML = `<!DOCTYPE html>
           setTimeout(() => {
             showToast('🧩 Расширение браузера обновлено — нажмите ↻ на карточке в chrome://extensions/', 'ok');
           }, 1200);
+        }
+      }
+
+      // Настойчивое предложение обновиться: автоматически открываем окно обновления
+      // один раз за запуск на версию (не перебивая приёмку КГТ и открытую модалку ячейки).
+      // Установка запускается ТОЛЬКО по нажатию кнопки пользователем.
+      if (hasUpdate && !u.is_skipped && !busy && autoPromptedVersion !== latestVer) {
+        const isWaitingKGT = lastStatus && lastStatus.state === 'WAITING_KGT';
+        const cellModalEl = document.getElementById('cellModal');
+        const cellModalOpen = cellModalEl && cellModalEl.classList.contains('open');
+        const updModalEl = document.getElementById('updateModal');
+        if (!isWaitingKGT && !cellModalOpen && updModalEl) {
+          autoPromptedVersion = latestVer;
+          updModalEl.classList.add('open');
         }
       }
 
@@ -2833,6 +2853,13 @@ const desktopUIHTML = `<!DOCTYPE html>
     function closeUpdateModal() {
       if (lastUpdateState && isUpdateBusyInstalling(lastUpdateState.state)) return;
       document.getElementById('updateModal').classList.remove('open');
+      if (lastUpdateState && lastUpdateState.update_available && !lastUpdateState.is_skipped && lastUpdateState.latest_version) {
+        // Не закрываем навсегда: напоминаем баннером снова через 1 час
+        dismissedUpdateVersion = lastUpdateState.latest_version;
+        bannerSnoozeUntil = Date.now() + 60 * 60 * 1000;
+        const banner = document.getElementById('updateBanner');
+        if (banner) banner.style.display = 'none';
+      }
     }
 
     function onUpdateBackdropClick() {
@@ -2843,9 +2870,11 @@ const desktopUIHTML = `<!DOCTYPE html>
     function dismissUpdateBanner() {
       if (lastUpdateState && lastUpdateState.latest_version) {
         dismissedUpdateVersion = lastUpdateState.latest_version;
+        bannerSnoozeUntil = Date.now() + 60 * 60 * 1000;
       }
       const banner = document.getElementById('updateBanner');
       if (banner) banner.style.display = 'none';
+      showToast('Напомним об обновлении через 1 час (бейдж всегда в шапке)', 'ok');
     }
 
     async function checkForUpdates() {
@@ -2859,6 +2888,7 @@ const desktopUIHTML = `<!DOCTYPE html>
         renderUpdateUI(u, (lastStatus && lastStatus.extension_updated) || 0);
         if (u.update_available) {
           dismissedUpdateVersion = '';
+          bannerSnoozeUntil = 0;
           renderUpdateUI(u, (lastStatus && lastStatus.extension_updated) || 0);
           showToast('✨ Найдена новая версия ' + u.latest_version + '!', 'ok');
         } else if (u.state === 'up_to_date') {
@@ -2922,6 +2952,8 @@ const desktopUIHTML = `<!DOCTYPE html>
         const data = await res.json();
         if (res.ok && data.update) {
           dismissedUpdateVersion = '';
+          bannerSnoozeUntil = 0;
+          autoPromptedVersion = '';
           renderUpdateUI(data.update, (lastStatus && lastStatus.extension_updated) || 0);
           showToast('Напоминание об обновлении включено', 'ok');
         }

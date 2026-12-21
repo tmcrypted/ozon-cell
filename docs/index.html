@@ -402,37 +402,6 @@
       align-items: center;
     }
 
-    /* CTA Banner */
-    .cta-banner {
-      background: linear-gradient(135deg, #005bff 0%, #2563eb 55%, #4f46e5 100%);
-      border-radius: 22px;
-      padding: 46px 28px;
-      text-align: center;
-      box-shadow: 0 22px 50px rgba(0, 91, 255, 0.32);
-      margin-bottom: 36px;
-    }
-    .cta-banner h2 {
-      font-size: clamp(24px, 3.6vw, 36px);
-      font-weight: 800;
-      margin-bottom: 10px;
-      color: #ffffff;
-    }
-    .cta-banner p {
-      color: rgba(255, 255, 255, 0.88);
-      font-size: 16px;
-      margin-bottom: 24px;
-    }
-    .btn-white {
-      background: #ffffff;
-      color: #0b1120;
-      border-color: #ffffff;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
-    }
-    .btn-white:hover {
-      background: #f1f5f9;
-      color: #0b1120;
-    }
-
     /* Author Card */
     .author-card {
       max-width: 640px;
@@ -719,17 +688,9 @@
       </div>
     </section>
 
-    <!-- CTA & Author -->
+    <!-- Author -->
     <section id="author" style="padding-top: 16px;">
       <div class="container">
-        <div class="cta-banner">
-          <h2>Готовы ускорить приёмку на вашем ПВЗ?</h2>
-          <p>Ozon Cell полностью бесплатна, исходный код открыт на GitHub (лицензия MIT). Скачайте свежий релиз и попробуйте в работе.</p>
-          <a id="btnDownloadCTA" href="https://github.com/tmcrypted/ozon-cell/releases/latest" class="btn btn-white btn-lg">
-            ⬇ Скачать бесплатно для Windows 10/11
-          </a>
-        </div>
-
         <div class="author-card">
           <img src="author.jpg" alt="Тимофей Гарский" class="author-avatar">
           <div class="author-info">
@@ -763,7 +724,6 @@
       const fallbackUrl = 'https://github.com/tmcrypted/ozon-cell/releases/latest';
       const btnX64 = document.getElementById('btnDownloadX64');
       const btnX86 = document.getElementById('btnDownloadX86');
-      const btnCTA = document.getElementById('btnDownloadCTA');
       const navBtn = document.getElementById('navDownload');
       const verEl = document.getElementById('releaseVersion');
       const badgeEl = document.getElementById('releaseBadge');
@@ -785,12 +745,10 @@
         if (x64 && x64.browser_download_url) {
           btnX64.href = x64.browser_download_url;
           navBtn.href = x64.browser_download_url;
-          if (btnCTA) btnCTA.href = x64.browser_download_url;
           const mb = x64.size ? ' (' + (x64.size / (1024 * 1024)).toFixed(1) + ' МБ)' : '';
           btnX64.textContent = '⬇ Скачать для Windows 10 / 11 (64-bit)' + mb;
         } else if (rel.html_url) {
           btnX64.href = rel.html_url;
-          if (btnCTA) btnCTA.href = rel.html_url;
         }
         if (x86 && x86.browser_download_url) {
           btnX86.href = x86.browser_download_url;

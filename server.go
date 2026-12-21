@@ -98,7 +98,9 @@ func (sm *ServerManager) Start() error {
 	mux.HandleFunc("/api/v1/ranges/print-large", corsWrapper(sm.handleLargeRangesPrint))
 	mux.HandleFunc("/api/v1/config", corsWrapper(sm.handleConfig))
 	mux.HandleFunc("/api/v1/printers", corsWrapper(sm.handleListPrinters))
+	mux.HandleFunc("/api/v1/sticker/print", corsWrapper(sm.handleStickerPrint))
 
+	mux.HandleFunc("/editor", corsWrapper(sm.handleStickerEditor))
 	mux.HandleFunc("/", corsWrapper(sm.handleDashboard))
 
 	addr := fmt.Sprintf("0.0.0.0:%d", sm.port)
@@ -199,6 +201,7 @@ func (sm *ServerManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 	cfgSnapshot := *sm.cfg
 	cfgSnapshot.CellRanges = append([]CellRangeConfig(nil), sm.cfg.CellRanges...)
 	cfgSnapshot.TriggerCodes = append([]string(nil), sm.cfg.TriggerCodes...)
+	cfgPath := sm.configPath
 	sm.cfgMu.RUnlock()
 
 	labelCfg := cfgSnapshot.LabelConfig
@@ -224,6 +227,7 @@ func (sm *ServerManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"trigger_codes":   cfgSnapshot.TriggerCodes,
 		"regular_parcels": sm.regular != nil && sm.regular.IsEnabled(),
 		"regular_config":  regCfg,
+		"config_path":     cfgPath,
 		"server_time":     time.Now().Format("15:04:05"),
 	}
 
@@ -1589,6 +1593,7 @@ const dashboardHTML = `<!DOCTYPE html>
         <button id="btnSyncOzon" class="btn btn-primary" onclick="syncOzon()">🔄 Синхронизировать с Ozon</button>
         <button id="btnTestPrint" class="btn" onclick="testPrint()">🖨️ Тестовая печать TSPL (<span class="label-size-text">58x40</span>)</button>
         <button id="btnPrintAllRangesQuick" class="btn" style="background: #0284c7; border-color: #0369a1;" onclick="printRangesLarge(true)">🏷️ Печать всех диапазонов крупно (<span class="label-size-text">58x40</span>)</button>
+        <a id="btnOpenEditor" href="/editor" class="btn" style="background: #7c3aed; border-color: #6d28d9; text-decoration: none;">✏️ Редактор стикера</a>
         <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); background: #0f172a; border: 1px solid var(--border); padding: 4px 10px; border-radius: 8px;">
           <span>📐 Этикетка:</span>
           <select id="quickLabelFormat" class="form-select" style="width: auto; padding: 4px 8px; border: none; background: transparent; font-weight: 600;" onchange="onQuickLabelFormatChange()">
@@ -1783,6 +1788,9 @@ const dashboardHTML = `<!DOCTYPE html>
               <label>Порт сервера (требует перезапуск)</label>
               <input id="cfgServerPort" class="form-input" type="number" min="1024" max="65535">
             </div>
+          </div>
+          <div style="margin-top: 10px; font-size: 12px; color: var(--text-muted); background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;">
+            💾 Файл настроек: <code id="cfgFilePath" style="color: #93c5fd;">%APPDATA%\OzonCell\config.json</code> (сохраняется при обновлении программы)
           </div>
         </div>
       </div>
@@ -2446,6 +2454,14 @@ const dashboardHTML = `<!DOCTYPE html>
 
         document.getElementById('cfgPrinterName').value = c.printer_name || '';
         document.getElementById('cfgPrinterMode').value = c.printer_mode || 'winspool';
+        const stRes = await fetch('/api/v1/status').catch(() => null);
+        if (stRes && stRes.ok) {
+          const stData = await stRes.json();
+          if (stData.config_path) {
+            const pEl = document.getElementById('cfgFilePath');
+            if (pEl) pEl.textContent = stData.config_path;
+          }
+        }
 
         const lc = c.label_config || {};
         document.getElementById('cfgLabelWidth').value = lc.width_mm || 58;

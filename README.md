@@ -1,8 +1,11 @@
 <div align="center">
 
-# 📦 Ozon Cell — Автоматизация приемки КГТ и печати этикеток для ПВЗ Ozon
+# 📦 Ozon Ячейка / Ozon Cell — Автоматизация приемки КГТ и печати этикеток для ПВЗ Ozon
 
-**Windows GUI-приложение на Go + Chrome Extension (Manifest V3) для ускоренной приемки крупногабаритных (КГТ) и обычных товаров в Ozon Turbo-PVZ с мгновенной печатью термоэтикеток (40×30 и 58×40 мм) на Xprinter XP-365B.**
+**Windows 10 / 11 GUI-приложение на Go + Chrome Extension (Manifest V3) для ускоренной приемки крупногабаритных (КГТ) и обычных товаров в Ozon Turbo-PVZ с мгновенной печатью термоэтикеток (40×30 и 58×40 мм) на Xprinter XP-365B и встроенным редактором стикеров.**
+
+🌐 **Страница скачивания и инструкция:** [tmcrypted.github.io/ozon-cell](https://tmcrypted.github.io/ozon-cell/)  
+🧊 **Архив для Windows 7 (заморожен):** [tmcrypted/ozon-cell-win7](https://github.com/tmcrypted/ozon-cell-win7)
 
 [![Go Version](https://img.shields.io/badge/Go-1.25+-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go.dev/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#)
@@ -30,6 +33,8 @@
 - **🔄 3-шаговая синхронизация с Ozon API:** фоновая привязка посылки к выбранной полке в Ozon Turbo-PVZ с автоматическим откатом ячейки при ошибке.
 - **🔊 Звуковая и голосовая индикация:** сигналы `Beep` + оффлайн голосовое озвучивание номера ячейки (Windows SAPI).
 - **🌐 Встроенный веб-дашборд (`http://localhost:8080`):** интерактивная карта ячеек в реальном времени, печать QR-триггеров и крупных табличек диапазонов, журнал операций и симулятор сканирования.
+- **✏️ Мини-редактор стикеров (`http://localhost:8080/editor`):** печать любых произвольных наклеек под выбранный формат (`40×30`, `58×40` или свой размер в мм) с перетаскиванием текста и выбором числа копий.
+- **💾 Сохранение настроек при обновлениях:** `config.json` и `kgt.db` автоматически хранятся в `%APPDATA%\OzonCell\` (с автоматической миграцией старых файлов рядом с `kgt-agent.exe`).
 - **🗄️ Встроенная SQLite БД (`modernc.org/sqlite`):** автономная работа без CGO и внешних серверов БД.
 
 ---

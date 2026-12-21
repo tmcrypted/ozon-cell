@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ozon Ячейка / Ozon Cell — Автоматизация приёмки и печати стикеров для ПВЗ</title>
+  <meta name="description" content="Бесплатная программа для ПВЗ Ozon на Windows 10/11: мгновенная приёмка КГТ по зонам, автопечать стикеров Xprinter (40×30 и 58×40 мм), встроенный редактор стикеров и голосовая озвучка.">
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bg-soft: #111a2e;
+      --card: #162036;
+      --card-hover: #1c2944;
+      --border: #263452;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --blue: #3b82f6;
+      --blue-dark: #2563eb;
+      --ozon: #005bff;
+      --purple: #7c3aed;
+      --green: #22c55e;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+      background:
+        radial-gradient(900px 500px at 15% -10%, rgba(0, 91, 255, 0.22), transparent 60%),
+        radial-gradient(700px 450px at 85% 0%, rgba(124, 58, 237, 0.18), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: Consolas, "Cascadia Code", monospace;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.9em;
+      color: #93c5fd;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(12px);
+      background: rgba(11, 17, 32, 0.82);
+      border-bottom: 1px solid rgba(38, 52, 82, 0.7);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 68px;
+      flex-wrap: wrap;
+      padding: 8px 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 18px;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--ozon), var(--purple));
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      box-shadow: 0 6px 20px rgba(0, 91, 255, 0.35);
+    }
+    .brand-sub {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 15px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 15px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      cursor: pointer;
+      transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      text-decoration: none;
+    }
+    .btn:hover {
+      background: var(--card-hover);
+      text-decoration: none;
+      transform: translateY(-1px);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--ozon), #2563eb);
+      border-color: #3b82f6;
+      box-shadow: 0 10px 28px rgba(0, 91, 255, 0.35);
+    }
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+      box-shadow: 0 14px 34px rgba(0, 91, 255, 0.45);
+    }
+    .btn-lg {
+      padding: 15px 28px;
+      font-size: 16px;
+      border-radius: 14px;
+    }
+    .btn-sm {
+      padding: 8px 14px;
+      font-size: 13px;
+      border-radius: 10px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 48px;
+      text-align: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #93c5fd;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 20px;
+    }
+    .pill-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+    .hero h1 {
+      font-size: clamp(32px, 5vw, 52px);
+      line-height: 1.12;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      max-width: 820px;
+      margin: 0 auto 18px;
+    }
+    .hero h1 span {
+      background: linear-gradient(90deg, #60a5fa, #a78bfa);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+      font-size: 17px;
+      color: var(--muted);
+      max-width: 680px;
+      margin: 0 auto 30px;
+    }
+    .download-box {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      background: rgba(22, 32, 54, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 22px 26px;
+      max-width: 620px;
+      width: 100%;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    .download-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      width: 100%;
+    }
+    .download-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .download-meta strong { color: var(--text); }
+
+    /* Sections */
+    section { padding: 48px 0; }
+    .section-head {
+      text-align: center;
+      max-width: 680px;
+      margin: 0 auto 34px;
+    }
+    .section-head h2 {
+      font-size: clamp(24px, 3.2vw, 34px);
+      font-weight: 800;
+      margin-bottom: 10px;
+      letter-spacing: -0.015em;
+    }
+    .section-head p { color: var(--muted); font-size: 15px; }
+
+    /* Feature Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    @media (max-width: 900px) { .grid-3 { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 620px) { .grid-3 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .card:hover {
+      border-color: #3b82f6;
+      transform: translateY(-2px);
+    }
+    .card-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: rgba(59, 130, 246, 0.14);
+      border: 1px solid rgba(59, 130, 246, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      margin-bottom: 14px;
+    }
+    .card h3 {
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .card p { font-size: 14px; color: var(--muted); }
+    .badge-new {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 999px;
+      background: rgba(124, 58, 237, 0.24);
+      color: #c4b5fd;
+      border: 1px solid rgba(124, 58, 237, 0.45);
+      vertical-align: middle;
+    }
+
+    /* Steps */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+    }
+    @media (max-width: 760px) { .steps-grid { grid-template-columns: 1fr; } }
+    .step-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      display: flex;
+      gap: 16px;
+      align-items: flex-start;
+    }
+    .step-num {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--ozon), var(--purple));
+      color: #fff;
+      font-weight: 800;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .step-body h3 { font-size: 16px; margin-bottom: 6px; }
+    .step-body p { font-size: 14px; color: var(--muted); }
+
+    /* Highlight Banner (Updates & Config Persistence) */
+    .callout {
+      background: linear-gradient(135deg, rgba(0, 91, 255, 0.12), rgba(124, 58, 237, 0.14));
+      border: 1px solid rgba(96, 165, 250, 0.35);
+      border-radius: 18px;
+      padding: 24px 26px;
+      display: flex;
+      gap: 18px;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      margin-top: 24px;
+    }
+    .callout-icon { font-size: 28px; line-height: 1; }
+    .callout-body { flex: 1; min-width: 240px; }
+    .callout-body h3 { font-size: 17px; margin-bottom: 6px; }
+    .callout-body p { font-size: 14px; color: #cbd5e1; }
+
+    /* FAQ */
+    .faq-list {
+      max-width: 820px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    details.faq {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 20px;
+    }
+    details.faq summary {
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    details.faq summary::-webkit-details-marker { display: none; }
+    details.faq summary::after {
+      content: "+";
+      font-size: 20px;
+      color: var(--muted);
+      font-weight: 400;
+    }
+    details.faq[open] summary::after { content: "−"; color: #60a5fa; }
+    details.faq p {
+      margin-top: 12px;
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.65;
+    }
+
+    /* Win7 Legacy Notice */
+    .legacy-box {
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      padding: 18px 22px;
+      max-width: 820px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 42px;
+      margin-top: 32px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .footer-links { display: flex; gap: 16px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="#" class="brand">
+        <span class="brand-icon">📦</span>
+        <span>Ozon Ячейка <span class="brand-sub">/ Ozon Cell</span></span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">Возможности</a>
+        <a href="#install">Установка</a>
+        <a href="#faq">Вопросы</a>
+        <a href="https://github.com/tmcrypted/ozon-cell" target="_blank" rel="noopener">GitHub</a>
+        <a id="navDownload" href="#download" class="btn btn-primary btn-sm">⬇ Скачать</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section id="download" class="hero">
+      <div class="container">
+        <div class="pill">
+          <span class="pill-dot"></span>
+          <span id="releaseBadge">Windows 10 / 11 • Бесплатно • Без установки Go</span>
+        </div>
+        <h1>Быстрая приёмка и печать стикеров для <span>ПВЗ Ozon</span></h1>
+        <p class="hero-sub">
+          Нативное Windows-приложение + расширение для браузера: мгновенная приёмка КГТ по зонам, автопечать стикеров для обычных посылок на Xprinter и встроенный мини-редактор своих наклеек.
+        </p>
+
+        <div class="download-box">
+          <div class="download-actions">
+            <a id="btnDownloadX64" href="https://github.com/tmcrypted/ozon-cell/releases/latest" class="btn btn-primary btn-lg">
+              ⬇ Скачать для Windows 10 / 11 (64-bit)
+            </a>
+            <a id="btnDownloadX86" href="https://github.com/tmcrypted/ozon-cell/releases/latest" class="btn btn-lg">
+              32-bit (x86)
+            </a>
+          </div>
+          <div class="download-meta">
+            <span>Версия: <strong id="releaseVersion">последний релиз</strong></span>
+            <span>Форматы: <strong>40×30 и 58×40 мм (TSPL)</strong></span>
+            <span>Настройки: <strong>сохраняются при обновлении</strong></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>Всё для быстрой работы оператора ПВЗ</h2>
+          <p>Запускается одним кликом без консоли и фоновых скриптов — закрыли окно крестиком, и программа полностью остановлена.</p>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-icon">⚡</div>
+            <h3>Приёмка КГТ по зонам</h3>
+            <p>Сканируйте QR-триггер нужной зоны и коробку Ozon — программа сама выберет свободную ячейку, напечатает этикетку и привяжет отправление в Ozon Turbo-PVZ.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">🖨️</div>
+            <h3>Обычные посылки (Xprinter)</h3>
+            <p>Автоматическая печать стикеров с крупным номером полки и QR-кодом прямо в момент приёмки. Работает на <code>40×30</code> и <code>58×40 мм</code> с защитой от дублей.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">✏️</div>
+            <h3>Редактор стикеров <span class="badge-new">NEW</span></h3>
+            <p>Печатайте любые собственные наклейки прямо с <code>localhost:8080/editor</code>: холст подстраивается под ваш размер стикера, текст перетаскивается мышкой.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">💾</div>
+            <h3>Настройки не пропадают <span class="badge-new">NEW</span></h3>
+            <p><code>config.json</code> и база <code>kgt.db</code> теперь хранятся в <code>%APPDATA%\OzonCell\</code>. При обновлении программы ваши зоны, принтер и сессия остаются на месте.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">🔊</div>
+            <h3>Голосовая озвучка и панель</h3>
+            <p>Офлайн-озвучка номера ячейки (Windows SAPI), наглядная карта свободных/занятых полок и печать QR-табличек зон в веб-панели.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">🔐</div>
+            <h3>Простая авторизация</h3>
+            <p>Расширение для Chrome / Яндекс.Браузера само подхватывает вашу активную сессию <code>turbo-pvz.ozon.ru</code> — пароли никуда вводить не нужно.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Installation Guide -->
+    <section id="install">
+      <div class="container">
+        <div class="section-head">
+          <h2>Установка за 2 минуты</h2>
+          <p>Никаких установочных мастеров и сложных настроек — всего 4 простых шага.</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-num">1</div>
+            <div class="step-body">
+              <h3>Подключите термопринтер Xprinter</h3>
+              <p>Убедитесь, что установлен драйвер принтера этикеток (например, Xprinter XP-365B в режиме TSPL) и он отображается в «Принтеры и сканеры» Windows.</p>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">2</div>
+            <div class="step-body">
+              <h3>Скачайте и распакуйте ZIP-архив</h3>
+              <p>Нажмите большую синюю кнопку выше, скачайте <code>OzonCell-Windows-x64.zip</code> и распакуйте папку в любое удобное место (например, на Рабочий стол или в <code>C:\OzonCell</code>).</p>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">3</div>
+            <div class="step-body">
+              <h3>Установите расширение в браузер</h3>
+              <p>Откройте <code>chrome://extensions/</code> (работает в Chrome, Яндекс.Браузере и Edge) → включите <strong>«Режим разработчика»</strong> справа сверху → нажмите <strong>«Загрузить распакованное»</strong> → выберите папку <code>extension</code> из архива.</p>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">4</div>
+            <div class="step-body">
+              <h3>Запустите <code>kgt-agent.exe</code></h3>
+              <p>Откроется окно программы со статусом принтера и Ozon. Нажмите <strong>«Открыть панель и настройки»</strong> (<code>http://localhost:8080</code>) — выберите размер этикетки и можно работать!</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout">
+          <div class="callout-icon">🔄</div>
+          <div class="callout-body">
+            <h3>Как обновляться на новую версию (без потери настроек)</h3>
+            <p>
+              Закройте старую программу, скачайте новый ZIP-архив и замените файлы (и нажмите кнопку обновления ↻ у расширения в <code>chrome://extensions/</code>).
+              Все ваши диапазоны КГТ, выбранный принтер, формат стикеров и база ячеек хранятся отдельно в <code>%APPDATA%\OzonCell\</code> и подхватятся автоматически.
+              Если вы обновляетесь со старой версии, где <code>config.json</code> лежал рядом с exe — программа сама аккуратно перенесёт его при первом запуске.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq">
+      <div class="container">
+        <div class="section-head">
+          <h2>Частые вопросы</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq">
+            <summary>Windows SmartScreen показывает предупреждение при первом запуске — это нормально?</summary>
+            <p>Да, программа распространяется бесплатно без платного корпоративного сертификата подписи кода. Нажмите <strong>«Подробнее» → «Выполнить в любом случае»</strong>. Весь исходный код полностью открыт на <a href="https://github.com/tmcrypted/ozon-cell" target="_blank" rel="noopener">GitHub</a>.</p>
+          </details>
+
+          <details class="faq">
+            <summary>Как поменять размер этикетки (40×30 мм ↔ 58×40 мм)?</summary>
+            <p>Откройте веб-панель <code>http://localhost:8080</code> и выберите нужный формат прямо в переключателе <strong>«📐 Этикетка»</strong> в блоке «Быстрые действия» (или в окне «Настройки и диапазоны»). Изменения применяются сразу без перезапуска.</p>
+          </details>
+
+          <details class="faq">
+            <summary>Как напечатать свой произвольный стикер с любым текстом?</summary>
+            <p>В веб-панели нажмите фиолетовую кнопку <strong>«✏️ Редактор стикера»</strong> (или перейдите на <code>http://localhost:8080/editor</code>). Холст откроется под ваш текущий размер этикетки — введите текст, при желании перетащите его мышкой, выберите количество копий и нажмите <strong>«Печать»</strong>.</p>
+          </details>
+
+          <details class="faq">
+            <summary>Где хранятся мои настройки и как сделать резервную копию?</summary>
+            <p>Нажмите <code>Win + R</code>, введите <code>%APPDATA%\OzonCell</code> и нажмите Enter. В этой папке лежат <code>config.json</code> (все настройки) и <code>kgt.db</code> (история и ячейки). Полный путь также отображается внизу окна «Настройки и диапазоны».</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Legacy Windows 7 -->
+    <section style="padding-top: 10px;">
+      <div class="container">
+        <div class="legacy-box">
+          <div>
+            <strong>Нужна версия для Windows 7?</strong> Основная версия Ozon Ячейка / Ozon Cell развивается только для Windows 10 и 11. Архивная замороженная сборка для Windows 7 (Go 1.20) вынесена в отдельный репозиторий.
+          </div>
+          <a href="https://github.com/tmcrypted/ozon-cell-win7" target="_blank" rel="noopener" class="btn btn-sm">Архив Windows 7 →</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>© Ozon Ячейка / Ozon Cell — разработал <strong>Тимофей Гарский</strong> • Лицензия MIT</div>
+      <div class="footer-links">
+        <a href="https://t.me/timfroz" target="_blank" rel="noopener">Telegram @timfroz</a>
+        <a href="mailto:timothygarskiy@gmail.com">Email</a>
+        <a href="https://github.com/tmcrypted/ozon-cell" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/tmcrypted/ozon-cell/releases" target="_blank" rel="noopener">Все релизы</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (async function loadLatestRelease() {
+      const apiUrl = 'https://api.github.com/repos/tmcrypted/ozon-cell/releases/latest';
+      const fallbackUrl = 'https://github.com/tmcrypted/ozon-cell/releases/latest';
+      const btnX64 = document.getElementById('btnDownloadX64');
+      const btnX86 = document.getElementById('btnDownloadX86');
+      const navBtn = document.getElementById('navDownload');
+      const verEl = document.getElementById('releaseVersion');
+      const badgeEl = document.getElementById('releaseBadge');
+
+      try {
+        const res = await fetch(apiUrl, { headers: { 'Accept': 'application/vnd.github+json' } });
+        if (!res.ok) return;
+        const rel = await res.json();
+        const tag = rel.tag_name || '';
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+
+        const x64 = assets.find(a => /Windows-x64\.zip$/i.test(a.name));
+        const x86 = assets.find(a => /Windows-x86\.zip$/i.test(a.name));
+
+        if (tag) {
+          verEl.textContent = tag;
+          badgeEl.textContent = 'Windows 10 / 11 • ' + tag + ' • Бесплатно';
+        }
+        if (x64 && x64.browser_download_url) {
+          btnX64.href = x64.browser_download_url;
+          navBtn.href = x64.browser_download_url;
+          const mb = x64.size ? ' (' + (x64.size / (1024 * 1024)).toFixed(1) + ' МБ)' : '';
+          btnX64.textContent = '⬇ Скачать для Windows 10 / 11 (64-bit)' + mb;
+        } else if (rel.html_url) {
+          btnX64.href = rel.html_url;
+        }
+        if (x86 && x86.browser_download_url) {
+          btnX86.href = x86.browser_download_url;
+        } else {
+          btnX86.href = rel.html_url || fallbackUrl;
+        }
+      } catch (e) {
+        // Оставляем прямую ссылку на releases/latest как fallback
+      }
+    })();
+  </script>
+</body>
+</html>

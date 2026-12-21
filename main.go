@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"kgt-agent/regular"
@@ -83,6 +84,9 @@ func loadConfig(path string) (*Config, error) {
 				},
 			}
 			outBytes, _ := json.MarshalIndent(defaultCfg, "", "  ")
+			if dir := filepath.Dir(path); dir != "" && dir != "." {
+				_ = os.MkdirAll(dir, 0755)
+			}
 			_ = os.WriteFile(path, outBytes, 0644)
 			return defaultCfg, nil
 		}
@@ -158,6 +162,11 @@ func saveConfig(path string, cfg *Config) error {
 	if path == "" {
 		return nil
 	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return fmt.Errorf("ошибка создания папки конфига: %w", err)
+		}
+	}
 	outBytes, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return fmt.Errorf("ошибка сериализации конфига: %w", err)
@@ -177,11 +186,22 @@ func saveConfig(path string, cfg *Config) error {
 }
 
 func main() {
-	configPath := flag.String("config", "config.json", "Путь к файлу конфигурации")
-	dbPath := flag.String("db", "kgt.db", "Путь к файлу SQLite базы данных")
+	configFlag := flag.String("config", "config.json", "Путь к файлу конфигурации (по умолчанию %APPDATA%\\OzonCell\\config.json)")
+	dbFlag := flag.String("db", "kgt.db", "Путь к файлу SQLite базы данных (по умолчанию %APPDATA%\\OzonCell\\kgt.db)")
 	mockPrinter := flag.Bool("mock-printer", false, "Принудительный режим эмуляции принтера")
 	noGUI := flag.Bool("no-gui", false, "Запуск без графического окна (для отладки)")
 	flag.Parse()
+
+	configFlagSet := false
+	dbFlagSet := false
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "config":
+			configFlagSet = true
+		case "db":
+			dbFlagSet = true
+		}
+	})
 
 	// Защита от повторного запуска: если окно уже открыто, выводим его на передний план
 	if !*noGUI {
@@ -193,8 +213,15 @@ func main() {
 	logBuf := SetupGUILogging()
 	log.Printf("[Main] Запуск Ozon Cell (автоматизация приемки ПВЗ)...")
 
+	resolvedConfigPath, resolvedDBPath, dataDir, migrated := ResolveDataPaths(*configFlag, *dbFlag, configFlagSet, dbFlagSet)
+	log.Printf("[Paths] Папка данных: %s", dataDir)
+	for _, m := range migrated {
+		log.Printf("[Paths] Авто-миграция данных: %s", m)
+	}
+	log.Printf("[Paths] Конфиг: %s | БД: %s", resolvedConfigPath, resolvedDBPath)
+
 	// 1. Загрузка конфигурации
-	cfg, err := loadConfig(*configPath)
+	cfg, err := loadConfig(resolvedConfigPath)
 	if err != nil {
 		log.Fatalf("[Main:FATAL] Ошибка загрузки конфига: %v", err)
 	}
@@ -210,12 +237,12 @@ func main() {
 	log.Printf("[Config] Триггер-коды: %v", cfg.TriggerCodes)
 
 	// 2. Инициализация SQLite
-	db, err := NewDBManager(*dbPath, cfg.CellRanges)
+	db, err := NewDBManager(resolvedDBPath, cfg.CellRanges)
 	if err != nil {
 		log.Fatalf("[Main:FATAL] Ошибка инициализации SQLite: %v", err)
 	}
 	defer db.Close()
-	log.Printf("[DB] База данных SQLite подключена: %s", *dbPath)
+	log.Printf("[DB] База данных SQLite подключена: %s", resolvedDBPath)
 
 	// 3. Инициализация звукового и голосового менеджеров
 	sound := NewSoundManager(cfg.SoundEnabled)
@@ -257,7 +284,7 @@ func main() {
 
 	// 7. Инициализация и запуск локального веб-сервера
 	server := NewServerManager(cfg, db, ozon, printer, hookMgr, regularMgr)
-	server.SetConfigRuntime(*configPath, sound, voice)
+	server.SetConfigRuntime(resolvedConfigPath, sound, voice)
 
 	// Запуск HTTP-сервера в отдельной горутине
 	go func() {

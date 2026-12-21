@@ -743,6 +743,127 @@ func (pm *PrinterManager) PrintLargeRangeLabel(rangeText string) error {
 	return nil
 }
 
+// GenerateCustomImageTSPL формирует TSPL команды (1-битный BITMAP) из произвольного изображения стикера
+func (pm *PrinterManager) GenerateCustomImageTSPL(img image.Image, widthMM, heightMM, copies int) []byte {
+	cfg := pm.GetLabelConfig()
+	if widthMM > 0 {
+		if widthMM < 20 {
+			widthMM = 20
+		} else if widthMM > 120 {
+			widthMM = 120
+		}
+		cfg.WidthMM = widthMM
+	}
+	if heightMM > 0 {
+		if heightMM < 15 {
+			heightMM = 15
+		} else if heightMM > 200 {
+			heightMM = 200
+		}
+		cfg.HeightMM = heightMM
+	}
+	if copies < 1 {
+		copies = 1
+	} else if copies > 50 {
+		copies = 50
+	}
+
+	width, height := labelDotsSize(cfg)
+	widthBytes := width / 8
+
+	var buf bytes.Buffer
+	buf.WriteString(fmt.Sprintf("SIZE %d mm, %d mm\r\n", cfg.WidthMM, cfg.HeightMM))
+	buf.WriteString(fmt.Sprintf("GAP %d mm, 0 mm\r\n", cfg.GapMM))
+	buf.WriteString(fmt.Sprintf("DIRECTION %d\r\n", cfg.Direction))
+	buf.WriteString("CLS\r\n")
+
+	bmpData := make([]byte, widthBytes*height)
+	for i := range bmpData {
+		bmpData[i] = 0xFF // белый фон по умолчанию (в TSPL 1 = белый, 0 = черный)
+	}
+
+	if img != nil {
+		bounds := img.Bounds()
+		srcW := bounds.Dx()
+		srcH := bounds.Dy()
+		if srcW > 0 && srcH > 0 {
+			for y := 0; y < height; y++ {
+				sy := bounds.Min.Y + (y*srcH)/height
+				for bx := 0; bx < widthBytes; bx++ {
+					for bit := 0; bit < 8; bit++ {
+						x := bx*8 + bit
+						if x < width {
+							sx := bounds.Min.X + (x*srcW)/width
+							r, g, blk, a := img.At(sx, sy).RGBA()
+							// Композиция на белый фон с учетом альфа-канала
+							alpha := float64(a) / 65535.0
+							rr := (float64(r)/65535.0)*alpha + (1.0 - alpha)
+							gg := (float64(g)/65535.0)*alpha + (1.0 - alpha)
+							bb := (float64(blk)/65535.0)*alpha + (1.0 - alpha)
+							luminance := (0.299*rr + 0.587*gg + 0.114*bb) * 255.0
+							if luminance < 160 {
+								bmpData[y*widthBytes+bx] &= ^(1 << (7 - bit))
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	buf.WriteString(fmt.Sprintf("BITMAP 0,0,%d,%d,1,", widthBytes, height))
+	buf.Write(bmpData)
+	buf.WriteString("\r\n")
+	buf.WriteString(fmt.Sprintf("PRINT %d,1\r\n", copies))
+
+	return buf.Bytes()
+}
+
+// PrintCustomImage печатает произвольный стикер из редактора на термопринтере
+func (pm *PrinterManager) PrintCustomImage(img image.Image, widthMM, heightMM, copies int) error {
+	if img == nil {
+		return fmt.Errorf("пустое изображение стикера")
+	}
+	if copies < 1 {
+		copies = 1
+	} else if copies > 50 {
+		copies = 50
+	}
+
+	tsplData := pm.GenerateCustomImageTSPL(img, widthMM, heightMM, copies)
+	printerName := pm.GetPrinterName()
+	mode := pm.GetMode()
+	cfg := pm.GetLabelConfig()
+	w := cfg.WidthMM
+	h := cfg.HeightMM
+	if widthMM > 0 {
+		w = widthMM
+	}
+	if heightMM > 0 {
+		h = heightMM
+	}
+
+	log.Printf("[Printer] Подготовка печати кастомного стикера %dx%d мм (копий: %d)", w, h, copies)
+
+	if mode == "mock" {
+		log.Printf("[Printer:MOCK] Успешная эмуляция печати кастомного стикера %dx%d мм (копий: %d) на %s (TSPL %d байт)",
+			w, h, copies, printerName, len(tsplData))
+		return nil
+	}
+
+	err := pm.printRawWinspool(printerName, tsplData)
+	if err != nil {
+		log.Printf("[Printer] Ошибка winspool direct print кастомного стикера: %v. Fallback PowerShell...", err)
+		psErr := pm.printPowerShell(printerName, tsplData)
+		if psErr != nil {
+			return fmt.Errorf("ошибка печати стикера (winspool: %v, powershell: %v)", err, psErr)
+		}
+	}
+
+	log.Printf("[Printer] ✅ Кастомный стикер %dx%d мм (копий: %d) успешно отправлен на печать (%s)", w, h, copies, printerName)
+	return nil
+}
+
 // Win32 Spooler API структуры и вызовы
 var (
 	winspool             = syscall.NewLazyDLL("winspool.drv")

@@ -135,7 +135,7 @@ const stickerEditorHTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Редактор стикера — Ozon КГТ-Агент</title>
+  <title>Редактор стикера — Ozon Cell</title>
   <style>
     :root {
       --bg: #0f172a;

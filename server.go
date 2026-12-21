@@ -966,7 +966,7 @@ const dashboardHTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Ozon КГТ Автоматизация</title>
+  <title>Ozon Cell — Панель управления</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -1561,7 +1561,7 @@ const dashboardHTML = `<!DOCTYPE html>
   <div class="container">
     <header>
       <div class="brand">
-        <h1>📦 OZON <span>КГТ-АГЕНТ</span></h1>
+        <h1>📦 OZON <span>CELL</span></h1>
       </div>
       <div>
         <span id="agentStateBadge" class="status-badge state-idle">● IDLE (ОЖИДАНИЕ ТРИГГЕРА)</span>

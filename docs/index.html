@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Ozon Ячейка / Ozon Cell — Автоматизация приёмки и печати стикеров для ПВЗ</title>
+  <title>Ozon Cell — Автоматизация приёмки и печати стикеров для ПВЗ</title>
   <meta name="description" content="Бесплатная программа для ПВЗ Ozon на Windows 10/11: мгновенная приёмка КГТ по зонам, автопечать стикеров Xprinter (40×30 и 58×40 мм), встроенный редактор стикеров и голосовая озвучка.">
   <style>
     :root {
@@ -83,11 +83,14 @@
       width: 36px;
       height: 36px;
       border-radius: 10px;
-      background: linear-gradient(135deg, var(--ozon), var(--purple));
+      background: linear-gradient(135deg, var(--ozon), #2563eb);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 18px;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      color: #ffffff;
       box-shadow: 0 6px 20px rgba(0, 91, 255, 0.35);
     }
     .brand-sub {
@@ -392,6 +395,109 @@
       font-size: 14px;
       color: var(--muted);
     }
+    .legacy-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    /* CTA Banner */
+    .cta-banner {
+      background: linear-gradient(135deg, #005bff 0%, #2563eb 55%, #4f46e5 100%);
+      border-radius: 22px;
+      padding: 46px 28px;
+      text-align: center;
+      box-shadow: 0 22px 50px rgba(0, 91, 255, 0.32);
+      margin-bottom: 36px;
+    }
+    .cta-banner h2 {
+      font-size: clamp(24px, 3.6vw, 36px);
+      font-weight: 800;
+      margin-bottom: 10px;
+      color: #ffffff;
+    }
+    .cta-banner p {
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 16px;
+      margin-bottom: 24px;
+    }
+    .btn-white {
+      background: #ffffff;
+      color: #0b1120;
+      border-color: #ffffff;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+    }
+    .btn-white:hover {
+      background: #f1f5f9;
+      color: #0b1120;
+    }
+
+    /* Author Card */
+    .author-card {
+      max-width: 640px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 26px 30px;
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+    }
+    @media (max-width: 560px) {
+      .author-card {
+        flex-direction: column;
+        text-align: center;
+        padding: 24px 20px;
+      }
+      .author-actions { justify-content: center; }
+    }
+    .author-avatar {
+      width: 88px;
+      height: 88px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 3px solid rgba(59, 130, 246, 0.45);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+      flex-shrink: 0;
+    }
+    .author-info h3 {
+      font-size: 22px;
+      font-weight: 800;
+      margin-bottom: 2px;
+      color: var(--text);
+    }
+    .author-role {
+      font-size: 14px;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+    .author-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn-tg {
+      background: #229ed9;
+      border-color: #229ed9;
+      color: #ffffff;
+    }
+    .btn-tg:hover {
+      background: #1c8bc0;
+      border-color: #1c8bc0;
+      color: #ffffff;
+    }
+    .btn-email {
+      background: rgba(15, 23, 42, 0.65);
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .btn-email:hover {
+      background: #1e293b;
+      color: var(--text);
+    }
 
     /* Footer */
     footer {
@@ -415,15 +521,16 @@
   <header>
     <div class="container nav">
       <a href="#" class="brand">
-        <span class="brand-icon">📦</span>
-        <span>Ozon Ячейка <span class="brand-sub">/ Ozon Cell</span></span>
+        <span class="brand-icon">OZ</span>
+        <span>Ozon Cell</span>
       </a>
       <nav class="nav-links">
         <a href="#features">Возможности</a>
         <a href="#install">Установка</a>
-        <a href="#faq">Вопросы</a>
+        <a href="#faq">Частые вопросы</a>
+        <a href="#author">Контакты</a>
         <a href="https://github.com/tmcrypted/ozon-cell" target="_blank" rel="noopener">GitHub</a>
-        <a id="navDownload" href="#download" class="btn btn-primary btn-sm">⬇ Скачать</a>
+        <a id="navDownload" href="#download" class="btn btn-primary btn-sm">⬇ Скачать бесплатно</a>
       </nav>
     </div>
   </header>
@@ -434,7 +541,7 @@
       <div class="container">
         <div class="pill">
           <span class="pill-dot"></span>
-          <span id="releaseBadge">Windows 10 / 11 • Бесплатно • Без установки Go</span>
+          <span id="releaseBadge">Windows 10 / 11 • Open Source (MIT) • Полностью бесплатно</span>
         </div>
         <h1>Быстрая приёмка и печать стикеров для <span>ПВЗ Ozon</span></h1>
         <p class="hero-sub">
@@ -452,8 +559,16 @@
           </div>
           <div class="download-meta">
             <span>Версия: <strong id="releaseVersion">последний релиз</strong></span>
+            <span>Лицензия: <strong>Open Source (MIT) • 100% бесплатно</strong></span>
             <span>Форматы: <strong>40×30 и 58×40 мм (TSPL)</strong></span>
-            <span>Настройки: <strong>сохраняются при обновлении</strong></span>
+          </div>
+          <div style="font-size: 13px; color: var(--muted);">
+            🔓 Исходный код полностью открыт на <a href="https://github.com/tmcrypted/ozon-cell" target="_blank" rel="noopener">GitHub</a> — без подписок, рекламы и скрытых платежей.
+          </div>
+          <div style="margin-top: 2px;">
+            <a id="btnDownloadWin7Hero" href="https://github.com/tmcrypted/ozon-cell/releases/download/v1.3.1/OzonCell-Win7-x64.zip" class="btn btn-sm">
+              ⬇ Скачать для Windows 7 (x64, архивная v1.3.1)
+            </a>
           </div>
         </div>
       </div>
@@ -594,9 +709,37 @@
       <div class="container">
         <div class="legacy-box">
           <div>
-            <strong>Нужна версия для Windows 7?</strong> Основная версия Ozon Ячейка / Ozon Cell развивается только для Windows 10 и 11. Архивная замороженная сборка для Windows 7 (Go 1.20) вынесена в отдельный репозиторий.
+            <strong>Нужна версия для Windows 7?</strong> Основная версия Ozon Cell развивается только для Windows 10 и 11. Архивная замороженная сборка для Windows 7 (v1.3.1, Go 1.20) доступна в один клик:
           </div>
-          <a href="https://github.com/tmcrypted/ozon-cell-win7" target="_blank" rel="noopener" class="btn btn-sm">Архив Windows 7 →</a>
+          <div class="legacy-actions">
+            <a id="btnDownloadWin7" href="https://github.com/tmcrypted/ozon-cell/releases/download/v1.3.1/OzonCell-Win7-x64.zip" class="btn btn-primary btn-sm">⬇ Скачать Win 7 (x64)</a>
+            <a href="https://github.com/tmcrypted/ozon-cell-win7" target="_blank" rel="noopener" class="btn btn-sm">Репозиторий Win7 →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA & Author -->
+    <section id="author" style="padding-top: 16px;">
+      <div class="container">
+        <div class="cta-banner">
+          <h2>Готовы ускорить приёмку на вашем ПВЗ?</h2>
+          <p>Ozon Cell полностью бесплатна, исходный код открыт на GitHub (лицензия MIT). Скачайте свежий релиз и попробуйте в работе.</p>
+          <a id="btnDownloadCTA" href="https://github.com/tmcrypted/ozon-cell/releases/latest" class="btn btn-white btn-lg">
+            ⬇ Скачать бесплатно для Windows 10/11
+          </a>
+        </div>
+
+        <div class="author-card">
+          <img src="author.jpg" alt="Тимофей Гарский" class="author-avatar">
+          <div class="author-info">
+            <h3>Тимофей Гарский</h3>
+            <div class="author-role">Автор Ozon Cell</div>
+            <div class="author-actions">
+              <a href="https://t.me/timfroz" target="_blank" rel="noopener" class="btn btn-sm btn-tg">✈ Telegram @timfroz</a>
+              <a href="mailto:timothygarskiy@gmail.com" class="btn btn-sm btn-email">✉ timothygarskiy@gmail.com</a>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -604,7 +747,7 @@
 
   <footer>
     <div class="container footer-inner">
-      <div>© Ozon Ячейка / Ozon Cell — разработал <strong>Тимофей Гарский</strong> • Лицензия MIT</div>
+      <div>© Ozon Cell — разработал <strong>Тимофей Гарский</strong> • Лицензия MIT</div>
       <div class="footer-links">
         <a href="https://t.me/timfroz" target="_blank" rel="noopener">Telegram @timfroz</a>
         <a href="mailto:timothygarskiy@gmail.com">Email</a>
@@ -620,6 +763,7 @@
       const fallbackUrl = 'https://github.com/tmcrypted/ozon-cell/releases/latest';
       const btnX64 = document.getElementById('btnDownloadX64');
       const btnX86 = document.getElementById('btnDownloadX86');
+      const btnCTA = document.getElementById('btnDownloadCTA');
       const navBtn = document.getElementById('navDownload');
       const verEl = document.getElementById('releaseVersion');
       const badgeEl = document.getElementById('releaseBadge');
@@ -636,15 +780,17 @@
 
         if (tag) {
           verEl.textContent = tag;
-          badgeEl.textContent = 'Windows 10 / 11 • ' + tag + ' • Бесплатно';
+          badgeEl.textContent = 'Windows 10 / 11 • ' + tag + ' • Open Source (MIT) • Бесплатно';
         }
         if (x64 && x64.browser_download_url) {
           btnX64.href = x64.browser_download_url;
           navBtn.href = x64.browser_download_url;
+          if (btnCTA) btnCTA.href = x64.browser_download_url;
           const mb = x64.size ? ' (' + (x64.size / (1024 * 1024)).toFixed(1) + ' МБ)' : '';
           btnX64.textContent = '⬇ Скачать для Windows 10 / 11 (64-bit)' + mb;
         } else if (rel.html_url) {
           btnX64.href = rel.html_url;
+          if (btnCTA) btnCTA.href = rel.html_url;
         }
         if (x86 && x86.browser_download_url) {
           btnX86.href = x86.browser_download_url;
